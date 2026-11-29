@@ -110,8 +110,20 @@ public class AdminReportService {
 
     public List<AdminPostDto> getReportedPosts(String keyword) {
         log.info("Fetching reported and pending community posts, keyword: '{}'", keyword);
+        org.springframework.security.core.Authentication authentication =
+                org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+        boolean isAdmin = authentication != null && authentication.isAuthenticated()
+                && authentication.getAuthorities().stream()
+                .anyMatch(authority -> "ROLE_ADMIN".equals(authority.getAuthority()));
+        boolean canReviewPosts = isAdmin || hasAuthority(authentication, "POSTS_VIEW")
+                || hasAuthority(authentication, "POSTS_APPROVE");
+        boolean canReviewReports = isAdmin || hasAuthority(authentication, "REPORTS_VIEW")
+                || hasAuthority(authentication, "REPORTS_RESOLVE")
+                || hasAuthority(authentication, "REPORTS_DISMISS");
+
         List<Post> posts = postRepository.findAll().stream()
-                .filter(p -> ("PENDING_REVIEW".equalsIgnoreCase(p.getStatus()) || "PENDING_REPORT".equalsIgnoreCase(p.getStatus()) || (p.getReportsCount() != null && p.getReportsCount() > 0)) &&
+                .filter(p -> (("PENDING_REVIEW".equalsIgnoreCase(p.getStatus()) && canReviewPosts)
+                             || (("PENDING_REPORT".equalsIgnoreCase(p.getStatus()) || (p.getReportsCount() != null && p.getReportsCount() > 0)) && canReviewReports)) &&
                              !"HIDDEN".equalsIgnoreCase(p.getStatus()) && !"REMOVED".equalsIgnoreCase(p.getStatus()) && !"DISMISSED".equalsIgnoreCase(p.getStatus()))
                 .collect(Collectors.toList());
 
@@ -122,20 +134,6 @@ public class AdminReportService {
                                  (p.getAuthor() != null && p.getAuthor().getFullName() != null && p.getAuthor().getFullName().toLowerCase().contains(q)) ||
                                  (p.getLocationTag() != null && p.getLocationTag().toLowerCase().contains(q)))
                     .collect(Collectors.toList());
-        }
-
-        for (Post p : posts) {
-            boolean changed = false;
-            if ("USER".equalsIgnoreCase(p.getFlagSource()) && "PENDING_REVIEW".equalsIgnoreCase(p.getStatus())) {
-                p.setStatus("PENDING_REPORT");
-                changed = true;
-            } else if ("AI".equalsIgnoreCase(p.getFlagSource()) && "PENDING_REPORT".equalsIgnoreCase(p.getStatus())) {
-                p.setStatus("PENDING_REVIEW");
-                changed = true;
-            }
-            if (changed) {
-                postRepository.save(p);
-            }
         }
 
         List<AdminPostDto> dtos = posts.stream().map(this::mapToDto).collect(Collectors.toList());
@@ -155,6 +153,12 @@ public class AdminReportService {
         });
 
         return dtos;
+    }
+
+    private boolean hasAuthority(org.springframework.security.core.Authentication authentication, String code) {
+        return authentication != null && authentication.isAuthenticated()
+                && authentication.getAuthorities().stream()
+                .anyMatch(authority -> code.equals(authority.getAuthority()));
     }
 
     public List<AdminPostDto> getAllArticles(String keyword, String status) {
