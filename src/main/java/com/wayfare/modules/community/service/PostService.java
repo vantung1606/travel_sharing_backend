@@ -338,7 +338,7 @@ public class PostService {
 
         boolean isAdmin = author.getRoles() != null && author.getRoles().stream()
                 .anyMatch(role -> "ROLE_ADMIN".equalsIgnoreCase(role.getName()));
-        boolean requiresManualReview = !isAdmin || !aiResult.isApproved();
+        boolean requiresManualReview = !isAdmin && !aiResult.isApproved();
         String initialStatus = requiresManualReview ? "PENDING_REVIEW" : "ACTIVE";
         String postCategory = aiResult.isApproved()
                 ? (request.getCategory() != null && !request.getCategory().isBlank() ? request.getCategory() : (sharedOriginalPost != null && sharedOriginalPost.getCategory() != null ? sharedOriginalPost.getCategory() : "Chia sẻ hành trình"))
@@ -380,7 +380,9 @@ public class PostService {
 
         // Audit log & Notifications
         if (!requiresManualReview) {
-            activityLogService.recordLog(author, "CREATE_POST", "Quản trị viên đăng bài viết: '" + saved.getTitle() + "'", httpRequest);
+            activityLogService.recordLog(author, "CREATE_POST",
+                    (isAdmin ? "Quản trị viên đăng bài viết: '" : "AI duyệt tự động bài viết: '") + saved.getTitle() + "'",
+                    httpRequest);
 
             // Send success notification to author
             try {
@@ -1004,7 +1006,7 @@ public class PostService {
         AiContentModerationService.ModerationResult aiResult =
                 aiContentModerationService.moderate(title, request.getContent(), request.getLocationTag(), request.getCategory(), post.getItinerary() != null);
 
-        boolean requiresManualReview = !isAdmin || !aiResult.isApproved();
+        boolean requiresManualReview = !isAdmin && !aiResult.isApproved();
         String status = requiresManualReview ? "PENDING_REVIEW" : "ACTIVE";
         String postCategory = aiResult.isApproved()
                 ? (request.getCategory() != null && !request.getCategory().isBlank() ? request.getCategory() : post.getCategory())

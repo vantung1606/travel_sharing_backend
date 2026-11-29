@@ -192,16 +192,13 @@ public class PlaceService {
             // Thẩm định bằng AI WanderAI:
             // 1. Kiểm tra trùng lặp địa chỉ cụ thể & tên địa điểm trên toàn bộ CSDL.
             // 2. Kiểm tra tính có thật của địa điểm và địa chỉ.
-            // 3. Nếu AI từ chối (trùng, không có thật, nghi vấn) -> KHÔNG xóa mà chuyển toàn bộ sang Admin kiểm duyệt (PENDING_APPROVAL).
+            // 3. Nếu AI duyệt đạt -> công khai ngay (ACTIVE). Nếu AI từ chối/nghi vấn -> chuyển Admin kiểm duyệt (PENDING_APPROVAL).
             AiPlaceModerationService.PlaceModerationResult aiResult = aiPlaceModerationService.moderatePlace(request);
-            initialStatus = "PENDING_APPROVAL";
+            boolean aiApproved = aiResult.isApproved();
+            initialStatus = aiApproved ? "ACTIVE" : "PENDING_APPROVAL";
             isVerifiedHost = false;
             aiModerationStatus = aiResult.getModerationStatus();
-            if (aiResult.isApproved()) {
-                aiModerationNote = "AI sơ duyệt đạt; đang chờ Quản trị viên phê duyệt. " + aiResult.getNote();
-            } else {
-                aiModerationNote = aiResult.getNote();
-            }
+            aiModerationNote = aiResult.getNote();
         }
 
         // Tự động tìm tọa độ GPS từ địa chỉ nếu chưa có tọa độ
@@ -278,6 +275,16 @@ public class PlaceService {
                 } catch (Exception e) {
                     log.warn("Failed to notify place submitter {}: {}", saved.getId(), e.getMessage());
                 }
+            }
+        } else if (!isAdmin && owner != null) {
+            activityLogService.recordLog(owner, "PLACE_AI_APPROVED",
+                    "AI duyệt tự động địa điểm: '" + saved.getName() + "' (#" + saved.getId() + ")", httpRequest);
+            try {
+                notificationService.sendNotification(owner, null, "AI_READY",
+                        "Chúc mừng! Địa điểm '" + saved.getName() + "' đã vượt qua thẩm định AI và được hiển thị công khai trên bản đồ!",
+                        "/places/" + saved.getId());
+            } catch (Exception e) {
+                log.warn("Failed to notify AI-approved place owner {}: {}", saved.getId(), e.getMessage());
             }
         }
 
