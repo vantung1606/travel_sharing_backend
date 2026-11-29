@@ -182,6 +182,10 @@ public class AdminReportService {
                     .collect(Collectors.toList());
         }
 
+        posts = posts.stream()
+                .filter(post -> !"PRIVATE".equalsIgnoreCase(post.getVisibility()) || canReviewPrivatePost(post))
+                .collect(Collectors.toList());
+
         List<AdminPostDto> dtos = posts.stream().map(this::mapToDto).collect(Collectors.toList());
 
         // Sort by newest: for hidden tab sort by updatedAt (when hidden) descending; for all tab sort by createdAt descending
@@ -199,6 +203,25 @@ public class AdminReportService {
         });
 
         return dtos;
+    }
+
+    private boolean canReviewPrivatePost(Post post) {
+        org.springframework.security.core.Authentication authentication =
+                org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+        if (authentication == null || !authentication.isAuthenticated()) return false;
+        var authorities = authentication.getAuthorities();
+        if (authorities.stream().anyMatch(authority -> "ROLE_ADMIN".equals(authority.getAuthority()))) return true;
+
+        boolean hasReportsAccess = authorities.stream().anyMatch(authority ->
+                "REPORTS_VIEW".equals(authority.getAuthority()) || "REPORTS_RESOLVE".equals(authority.getAuthority()));
+        if (hasReportsAccess && ("PENDING_REPORT".equalsIgnoreCase(post.getStatus())
+                || (post.getReportsCount() != null && post.getReportsCount() > 0))) {
+            return true;
+        }
+
+        boolean hasPostApprovalAccess = authorities.stream().anyMatch(authority ->
+                "POSTS_APPROVE".equals(authority.getAuthority()));
+        return hasPostApprovalAccess && "PENDING_REVIEW".equalsIgnoreCase(post.getStatus());
     }
 
     @Transactional
