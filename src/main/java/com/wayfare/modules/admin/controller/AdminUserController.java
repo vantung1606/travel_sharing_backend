@@ -14,6 +14,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
@@ -70,13 +71,28 @@ public class AdminUserController {
     }
 
     @PutMapping("/{id}/status")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN', 'USERS_VIEW') and hasAnyAuthority('ROLE_ADMIN', 'USERS_LOCK', 'USERS_UNLOCK')")
     public ResponseEntity<ApiResponse<UserDto>> toggleUserStatus(
             @PathVariable Long id,
             @RequestParam(value = "adminEmail", required = false) String adminEmail,
             Authentication authentication,
             HttpServletRequest request) {
         String effectiveAdminEmail = requireAdminEmail(authentication, adminEmail);
+        UserDto current = adminUserService.getUserById(id);
+        boolean currentlyLocked = Boolean.TRUE.equals(current.getIsLocked()) || "LOCKED".equalsIgnoreCase(current.getStatus());
+        boolean isAdmin = authentication.getAuthorities().stream()
+                .anyMatch(authority -> "ROLE_ADMIN".equals(authority.getAuthority()));
+        boolean isSelf = current.getEmail() != null && current.getEmail().equalsIgnoreCase(authentication.getName());
+        boolean isAdminTarget = current.getRoles() != null && current.getRoles().contains("ROLE_ADMIN");
+        boolean isModeratorTarget = current.getRoles() != null && current.getRoles().contains("ROLE_MODERATOR");
+        if (isSelf || isAdminTarget || (!isAdmin && isModeratorTarget)) {
+            throw new AccessDeniedException("Không thể khóa hoặc mở khóa tài khoản này.");
+        }
+        String requiredPermission = currentlyLocked ? "USERS_UNLOCK" : "USERS_LOCK";
+        if (!isAdmin && authentication.getAuthorities().stream()
+                .noneMatch(authority -> requiredPermission.equals(authority.getAuthority()))) {
+            throw new AccessDeniedException("Bạn không có quyền " + (currentlyLocked ? "mở khóa" : "khóa") + " tài khoản này.");
+        }
         log.info("REST request to toggle status for user id: {} by admin: {}", id, effectiveAdminEmail);
         UserDto updated = adminUserService.toggleUserStatus(id, effectiveAdminEmail, request);
         String action = Boolean.TRUE.equals(updated.getIsLocked()) ? "Đã khóa tài khoản" : "Đã kích hoạt lại tài khoản";

@@ -102,11 +102,13 @@ public class ItineraryService {
         }
 
         boolean canViewAll = false;
+        boolean isAdminViewer = false;
+        User viewer = null;
         if (viewerEmail != null && !viewerEmail.isBlank()) {
-            User user = userRepository.findByEmail(viewerEmail.trim()).orElse(null);
-            boolean isAdmin = user != null && user.getRoles() != null && user.getRoles().stream()
+            viewer = userRepository.findByEmail(viewerEmail.trim()).orElse(null);
+            isAdminViewer = viewer != null && viewer.getRoles() != null && viewer.getRoles().stream()
                     .anyMatch(r -> "ROLE_ADMIN".equalsIgnoreCase(r.getName()));
-            if (isAdmin || hasAuthorityFor(viewerEmail, "ITINERARIES_VIEW")) {
+            if (isAdminViewer || hasAuthorityFor(viewerEmail, "ITINERARIES_VIEW")) {
                 canViewAll = true;
             }
         }
@@ -114,6 +116,13 @@ public class ItineraryService {
         List<Itinerary> list;
         if (canViewAll) {
             list = itineraryRepository.findAllWithCreator();
+            if (!isAdminViewer && viewer != null) {
+                Long viewerId = viewer.getId();
+                list = list.stream()
+                        .filter(itinerary -> Boolean.TRUE.equals(itinerary.getIsPublic())
+                                || (itinerary.getCreator() != null && viewerId.equals(itinerary.getCreator().getId())))
+                        .collect(Collectors.toList());
+            }
         } else if (viewerEmail != null && !viewerEmail.isBlank()) {
             List<Itinerary> publicList = itineraryRepository.findPublicWithCreator();
             List<Itinerary> myList = itineraryRepository.findByCreatorEmailOrderByCreatedAtDesc(viewerEmail.trim());
@@ -258,15 +267,17 @@ public class ItineraryService {
             throw new org.springframework.security.access.AccessDeniedException("Bạn không có quyền chỉnh sửa lịch trình này!");
         }
 
-        if (request.getTitle() != null && !request.getTitle().isBlank()) itinerary.setTitle(request.getTitle().trim());
-        if (request.getDestination() != null && !request.getDestination().isBlank()) itinerary.setDestination(request.getDestination().trim());
-        if (request.getStartDate() != null) itinerary.setStartDate(request.getStartDate());
-        if (request.getEndDate() != null) itinerary.setEndDate(request.getEndDate());
-        if (request.getBudgetTotal() != null) itinerary.setBudgetTotal(request.getBudgetTotal());
-        if (request.getCoverImageUrl() != null) itinerary.setCoverImageUrl(request.getCoverImageUrl());
+        if (isOwner || isAdmin) {
+            if (request.getTitle() != null && !request.getTitle().isBlank()) itinerary.setTitle(request.getTitle().trim());
+            if (request.getDestination() != null && !request.getDestination().isBlank()) itinerary.setDestination(request.getDestination().trim());
+            if (request.getStartDate() != null) itinerary.setStartDate(request.getStartDate());
+            if (request.getEndDate() != null) itinerary.setEndDate(request.getEndDate());
+            if (request.getBudgetTotal() != null) itinerary.setBudgetTotal(request.getBudgetTotal());
+            if (request.getCoverImageUrl() != null) itinerary.setCoverImageUrl(request.getCoverImageUrl());
+            if (request.getGroupType() != null) itinerary.setGroupType(request.getGroupType());
+            if (request.getTravelStyle() != null) itinerary.setTravelStyle(request.getTravelStyle());
+        }
         if (request.getStatus() != null) itinerary.setStatus(request.getStatus());
-        if (request.getGroupType() != null) itinerary.setGroupType(request.getGroupType());
-        if (request.getTravelStyle() != null) itinerary.setTravelStyle(request.getTravelStyle());
         if (request.getIsPublic() != null) itinerary.setIsPublic(request.getIsPublic());
 
         Itinerary saved = itineraryRepository.save(itinerary);
@@ -355,7 +366,7 @@ public class ItineraryService {
         log.info("Adding detail stop to itinerary id: {} by user: {}", itineraryId, email);
         Itinerary itinerary = itineraryRepository.findById(itineraryId)
                 .orElseThrow(() -> new ResourceNotFoundException("Itinerary not found with id: " + itineraryId));
-        requireCanUpdateItinerary(itinerary, email);
+        requireCanEditItineraryDetails(itinerary, email);
 
         int targetDay = (dto.getDayNumber() != null && dto.getDayNumber() > 0) ? dto.getDayNumber() : 1;
         int targetVisitOrder = (dto.getVisitOrder() != null && dto.getVisitOrder() > 0)
@@ -395,7 +406,7 @@ public class ItineraryService {
         log.info("Updating detail stop id: {} by user: {}", detailId, email);
         ItineraryDetail detail = itineraryDetailRepository.findById(detailId)
                 .orElseThrow(() -> new ResourceNotFoundException("Detail not found with id: " + detailId));
-        requireCanUpdateItinerary(detail.getItinerary(), email);
+        requireCanEditItineraryDetails(detail.getItinerary(), email);
 
         if (dto.getLocationName() != null) detail.setLocationName(dto.getLocationName());
         if (dto.getLocationAddress() != null) detail.setLocationAddress(dto.getLocationAddress());
@@ -418,7 +429,7 @@ public class ItineraryService {
         log.info("Deleting detail stop id: {} by user: {}", detailId, email);
         ItineraryDetail detail = itineraryDetailRepository.findById(detailId)
                 .orElseThrow(() -> new ResourceNotFoundException("Detail not found with id: " + detailId));
-        requireCanUpdateItinerary(detail.getItinerary(), email);
+        requireCanEditItineraryDetails(detail.getItinerary(), email);
         itineraryDetailRepository.delete(detail);
     }
 
@@ -428,7 +439,7 @@ public class ItineraryService {
         Itinerary itinerary = itineraryRepository.findById(itineraryId)
                 .orElseThrow(() -> new ResourceNotFoundException("Itinerary not found with id: " + itineraryId));
 
-        requireCanUpdateItinerary(itinerary, email);
+        requireCanEditItineraryDetails(itinerary, email);
 
         if (items != null && !items.isEmpty()) {
             for (ReorderItineraryDetailRequest item : items) {
@@ -929,13 +940,13 @@ public class ItineraryService {
                 .anyMatch(authority -> permission.equals(authority.getAuthority()));
     }
 
-    private void requireCanUpdateItinerary(Itinerary itinerary, String email) {
+    private void requireCanEditItineraryDetails(Itinerary itinerary, String email) {
         User user = getUserByEmail(email);
         boolean isOwner = itinerary != null && itinerary.getCreator() != null
                 && itinerary.getCreator().getId().equals(user.getId());
         boolean isAdmin = user.getRoles() != null && user.getRoles().stream()
                 .anyMatch(role -> "ROLE_ADMIN".equalsIgnoreCase(role.getName()));
-        if (!isOwner && !isAdmin && !hasAuthorityFor(email, "ITINERARIES_UPDATE")) {
+        if (!isOwner && !isAdmin) {
             throw new org.springframework.security.access.AccessDeniedException("Bạn không có quyền chỉnh sửa lịch trình này!");
         }
     }
