@@ -17,12 +17,12 @@ import java.util.Map;
 @RestController
 @RequestMapping("/api/admin/reports")
 @RequiredArgsConstructor
-@PreAuthorize("hasAnyRole('ADMIN','MODERATOR')")
 public class AdminReportController {
 
     private final AdminReportService adminReportService;
 
     @GetMapping
+    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','REPORTS_VIEW','POSTS_VIEW')")
     public ResponseEntity<Map<String, Object>> getReportsRoot(
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false, defaultValue = "all") String status
@@ -36,6 +36,7 @@ public class AdminReportController {
     }
 
     @GetMapping("/metrics")
+    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','REPORTS_VIEW')")
     public ResponseEntity<Map<String, Object>> getMetrics() {
         log.info("REST request to get admin report moderation metrics");
         AdminReportMetricsDto metrics = adminReportService.getMetrics();
@@ -46,6 +47,7 @@ public class AdminReportController {
     }
 
     @GetMapping("/pending")
+    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','REPORTS_VIEW')")
     public ResponseEntity<Map<String, Object>> getPendingReports(
             @RequestParam(required = false) String keyword
     ) {
@@ -58,6 +60,7 @@ public class AdminReportController {
     }
 
     @GetMapping("/all")
+    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','REPORTS_VIEW','POSTS_VIEW')")
     public ResponseEntity<Map<String, Object>> getAllArticles(
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false, defaultValue = "all") String status
@@ -71,6 +74,7 @@ public class AdminReportController {
     }
 
     @PutMapping("/{postId}/approve")
+    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','POSTS_APPROVE')")
     public ResponseEntity<Map<String, Object>> approvePost(@PathVariable Long postId) {
         log.info("REST request to approve post ID: {}", postId);
         AdminPostDto updated = adminReportService.approvePost(postId);
@@ -82,6 +86,7 @@ public class AdminReportController {
     }
 
     @PutMapping("/{postId}/dismiss")
+    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','REPORTS_DISMISS')")
     public ResponseEntity<Map<String, Object>> dismissReport(@PathVariable Long postId) {
         log.info("REST request to dismiss report for post ID: {}", postId);
         AdminPostDto updated = adminReportService.dismissReport(postId);
@@ -93,6 +98,7 @@ public class AdminReportController {
     }
 
     @PutMapping("/{postId}/hide")
+    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','POSTS_HIDE')")
     public ResponseEntity<Map<String, Object>> hidePost(@PathVariable Long postId) {
         log.info("REST request to hide post ID: {}", postId);
         AdminPostDto updated = adminReportService.hidePost(postId);
@@ -104,6 +110,7 @@ public class AdminReportController {
     }
 
     @PutMapping("/{postId}/unhide")
+    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','POSTS_RESTORE')")
     public ResponseEntity<Map<String, Object>> unhidePost(@PathVariable Long postId) {
         log.info("REST request to unhide post ID: {}", postId);
         AdminPostDto updated = adminReportService.unhidePost(postId);
@@ -115,6 +122,7 @@ public class AdminReportController {
     }
 
     @PutMapping("/{postId}/remove-and-ban")
+    @PreAuthorize("hasRole('ADMIN') or (hasAuthority('POSTS_DELETE') and hasAuthority('USERS_LOCK'))")
     public ResponseEntity<Map<String, Object>> removePostAndBanAuthor(@PathVariable Long postId) {
         log.info("REST request to remove post ID: {} and ban author", postId);
         AdminPostDto updated = adminReportService.removePostAndBanAuthor(postId);
@@ -126,6 +134,7 @@ public class AdminReportController {
     }
 
     @DeleteMapping("/{postId}")
+    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','POSTS_DELETE')")
     public ResponseEntity<Map<String, Object>> deletePost(@PathVariable Long postId) {
         log.info("REST request to permanently delete post ID: {}", postId);
         adminReportService.deletePost(postId);

@@ -123,15 +123,27 @@ public class ActivityLogService {
     }
 
     public void recordLog(User user, String action, String details) {
-        recordLog(user, action, details, "118.69.190.10", "Wayfare Web Client");
+        recordLog(user, action, details, "Unknown", "Unknown");
+    }
+
+    public void recordLog(User user, String action, String details, HttpServletRequest request) {
+        recordLog(user, action, details, extractClientIp(request), extractClientUserAgent(request));
     }
 
     public void recordLog(User user, String action, String details, String ipAddress, String userAgent) {
         try {
             String category = resolveCategory(action);
             String primaryRole = resolvePrimaryRole(user);
-            String sanitizedIp = (ipAddress != null && !ipAddress.isBlank() && !ipAddress.equals("127.0.0.1") && !ipAddress.equals("0:0:0:0:0:0:0:1")) ? ipAddress : "118.69.190.10";
-            String sanitizedUa = (userAgent != null && !userAgent.isBlank() && !userAgent.equals("Internal System") && !userAgent.equals("Web Client")) ? userAgent : "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36";
+            String sanitizedIp = ipAddress != null && !ipAddress.isBlank()
+                    && !"127.0.0.1".equals(ipAddress)
+                    && !"0:0:0:0:0:0:0:1".equals(ipAddress)
+                    && !"::1".equals(ipAddress)
+                    ? ipAddress.trim()
+                    : "Unknown";
+            String sanitizedUa = userAgent != null && !userAgent.isBlank()
+                    && !"Web Client".equalsIgnoreCase(userAgent.trim())
+                    ? userAgent.trim()
+                    : "Unknown";
             LocalDateTime now = LocalDateTime.now(VIETNAM_ZONE);
 
             // 1. Persist directly to MySQL Database (Single Source of Truth)
@@ -202,8 +214,28 @@ public class ActivityLogService {
             user = userRepository.findById(userId).orElse(null);
         }
         String ip = extractClientIp(request);
-        String userAgent = request != null ? request.getHeader("User-Agent") : "Unknown";
-        recordLog(user, action, details, ip, userAgent);
+        recordLog(user, action, details, ip, extractClientUserAgent(request));
+    }
+
+    public String extractClientUserAgent(HttpServletRequest request) {
+        if (request == null) return "Unknown";
+        String userAgent = request.getHeader("User-Agent");
+        String platform = request.getHeader("X-Wayfare-Platform");
+        if (platform != null && !platform.isBlank() && !"web".equalsIgnoreCase(platform)) {
+            String appVersion = request.getHeader("X-Wayfare-App-Version");
+            String client = "android".equalsIgnoreCase(platform) ? "Android App"
+                    : "ios".equalsIgnoreCase(platform) ? "iOS App"
+                    : "Mobile App (" + platform.trim() + ")";
+            String source = "Wayfare " + client
+                    + (appVersion == null || appVersion.isBlank() || "Unknown".equalsIgnoreCase(appVersion.trim())
+                    ? "" : " v" + appVersion.trim());
+            return userAgent == null || userAgent.isBlank()
+                    ? source
+                    : source + " · " + userAgent.trim();
+        }
+        return userAgent == null || userAgent.isBlank() || "Web Client".equalsIgnoreCase(userAgent.trim())
+                ? "Unknown"
+                : userAgent.trim();
     }
 
     private synchronized void writeLogToFile(AuditLogDto entry, String filePath) {
@@ -417,7 +449,7 @@ public class ActivityLogService {
     }
 
     public String extractClientIp(HttpServletRequest request) {
-        if (request == null) return "127.0.0.1";
+        if (request == null) return "Unknown";
         String ip = request.getHeader("X-Forwarded-For");
         if (ip == null || ip.isEmpty() || "unknown".equalsIgnoreCase(ip)) {
             ip = request.getHeader("Proxy-Client-IP");
@@ -437,7 +469,7 @@ public class ActivityLogService {
         if (ip != null && ip.contains(",")) {
             ip = ip.split(",")[0].trim();
         }
-        return (ip != null && !ip.isBlank()) ? ip : "127.0.0.1";
+        return (ip != null && !ip.isBlank()) ? ip : "Unknown";
     }
 }
 

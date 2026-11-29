@@ -6,11 +6,18 @@ import com.wayfare.modules.auth.dto.GoogleAuthRequest;
 import com.wayfare.modules.auth.dto.LoginRequest;
 import com.wayfare.modules.auth.dto.RegisterRequest;
 import com.wayfare.modules.auth.service.AuthService;
+import com.wayfare.modules.admin.dto.EffectivePermissionsDto;
+import com.wayfare.modules.admin.service.PermissionService;
+import com.wayfare.entity.User;
+import com.wayfare.exception.ResourceNotFoundException;
+import com.wayfare.repository.UserRepository;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
@@ -20,9 +27,13 @@ import org.springframework.web.bind.annotation.*;
 public class AuthController {
 
     private final AuthService authService;
+    private final PermissionService permissionService;
+    private final UserRepository userRepository;
 
-    public AuthController(AuthService authService) {
+    public AuthController(AuthService authService, PermissionService permissionService, UserRepository userRepository) {
         this.authService = authService;
+        this.permissionService = permissionService;
+        this.userRepository = userRepository;
     }
 
     @PostMapping("/register")
@@ -44,6 +55,20 @@ public class AuthController {
         log.info("REST request to authenticate with Google OAuth token");
         AuthResponse response = authService.loginWithGoogle(request, httpRequest);
         return ResponseEntity.ok(ApiResponse.success("Đăng nhập bằng tài khoản Google thành công! 🎉", response));
+    }
+
+    @GetMapping("/me/permissions")
+    @PreAuthorize("isAuthenticated()")
+    public ResponseEntity<ApiResponse<EffectivePermissionsDto>> getMyPermissions(Authentication authentication) {
+        if (authentication == null || !authentication.isAuthenticated() || "anonymousUser".equals(authentication.getName())) {
+            throw new ResourceNotFoundException("Vui lòng đăng nhập để xem quyền của tài khoản.");
+        }
+        User user = userRepository.findByEmail(authentication.getName())
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy tài khoản đang đăng nhập."));
+        return ResponseEntity.ok(ApiResponse.success(
+                "Lấy quyền hiệu lực thành công.",
+                permissionService.getEffectivePermissions(user.getId())
+        ));
     }
 
     @PostMapping("/logout")

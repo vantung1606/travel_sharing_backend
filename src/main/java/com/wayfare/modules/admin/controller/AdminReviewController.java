@@ -8,6 +8,7 @@ import com.wayfare.modules.place.dto.ReviewDto;
 import com.wayfare.modules.place.service.ReviewService;
 import com.wayfare.repository.ReviewRepository;
 import com.wayfare.repository.UserRepository;
+import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
@@ -30,7 +31,7 @@ import java.util.Map;
 @RestController
 @RequestMapping("/api/admin/reviews")
 @RequiredArgsConstructor
-@PreAuthorize("hasAnyRole('ADMIN','MODERATOR')")
+@PreAuthorize("hasAnyAuthority('ROLE_ADMIN','REVIEWS_VIEW')")
 @Slf4j
 public class AdminReviewController {
 
@@ -85,43 +86,45 @@ public class AdminReviewController {
 
     /** Ẩn review khỏi trang công khai (vẫn giữ trong hệ thống để đối chiếu). */
     @PutMapping("/{id}/hide")
+    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','REVIEWS_HIDE')")
     public ResponseEntity<ApiResponse<ReviewDto>> hideReview(
-            @PathVariable Long id, Authentication authentication) {
+            @PathVariable Long id, Authentication authentication, HttpServletRequest request) {
         User admin = requireAdminUser(authentication);
         log.info("Admin '{}' hiding review id: {}", admin.getEmail(), id);
         ReviewDto dto = reviewService.setReviewHidden(id, true);
-        recordAudit(admin, "REVIEW_HIDE", "Ẩn đánh giá #" + id + " (địa điểm #" + dto.getPlaceId() + ")");
+        recordAudit(admin, "REVIEW_HIDE", "Ẩn đánh giá #" + id + " (địa điểm #" + dto.getPlaceId() + ")", request);
         return ResponseEntity.ok(ApiResponse.success("Đã ẩn đánh giá khỏi trang công khai", dto));
     }
 
     /** Hiện lại review đã bị ẩn. */
     @PutMapping("/{id}/unhide")
+    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','REVIEWS_RESTORE')")
     public ResponseEntity<ApiResponse<ReviewDto>> unhideReview(
-            @PathVariable Long id, Authentication authentication) {
+            @PathVariable Long id, Authentication authentication, HttpServletRequest request) {
         User admin = requireAdminUser(authentication);
         log.info("Admin '{}' unhiding review id: {}", admin.getEmail(), id);
         ReviewDto dto = reviewService.setReviewHidden(id, false);
-        recordAudit(admin, "REVIEW_UNHIDE", "Hiện lại đánh giá #" + id + " (địa điểm #" + dto.getPlaceId() + ")");
+        recordAudit(admin, "REVIEW_UNHIDE", "Hiện lại đánh giá #" + id + " (địa điểm #" + dto.getPlaceId() + ")", request);
         return ResponseEntity.ok(ApiResponse.success("Đã hiện lại đánh giá", dto));
     }
 
     /** Xóa vĩnh viễn review vi phạm — điểm địa điểm được tính lại. */
     @DeleteMapping("/{id}")
+    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','REVIEWS_DELETE')")
     public ResponseEntity<ApiResponse<Void>> deleteReview(
-            @PathVariable Long id, Authentication authentication) {
+            @PathVariable Long id, Authentication authentication, HttpServletRequest request) {
         User admin = requireAdminUser(authentication);
         log.info("Admin '{}' deleting review id: {}", admin.getEmail(), id);
         ReviewDto snapshot = reviewService.toDto(reviewRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Đánh giá không tồn tại với ID: " + id)));
         reviewService.deleteReviewByModerator(id);
-        recordAudit(admin, "REVIEW_DELETE", "Xóa vĩnh viễn đánh giá #" + id + " (địa điểm #" + snapshot.getPlaceId() + ")");
+        recordAudit(admin, "REVIEW_DELETE", "Xóa vĩnh viễn đánh giá #" + id + " (địa điểm #" + snapshot.getPlaceId() + ")", request);
         return ResponseEntity.ok(ApiResponse.success("Đã xóa vĩnh viễn đánh giá", null));
     }
 
-    private void recordAudit(User admin, String action, String details) {
+    private void recordAudit(User admin, String action, String details, HttpServletRequest request) {
         try {
-            activityLogService.recordLog(admin, action, details + " bởi " + admin.getEmail(),
-                    "127.0.0.1", "Admin Portal");
+            activityLogService.recordLog(admin, action, details + " bởi " + admin.getEmail(), request);
         } catch (Exception e) {
             log.warn("Failed to record review moderation audit log: {}", e.getMessage());
         }

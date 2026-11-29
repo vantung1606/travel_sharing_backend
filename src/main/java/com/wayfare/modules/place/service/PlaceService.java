@@ -11,6 +11,7 @@ import com.wayfare.exception.ResourceNotFoundException;
 import com.wayfare.repository.PlaceRepository;
 import com.wayfare.repository.UserRepository;
 import com.wayfare.modules.notification.service.NotificationService;
+import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
@@ -114,9 +115,19 @@ public class PlaceService {
 
     @Transactional(readOnly = true)
     public PlaceDto getPlaceById(Long id) {
+        return getPlaceById(id, null, false);
+    }
+
+    @Transactional(readOnly = true)
+    public PlaceDto getPlaceById(Long id, String viewerEmail, boolean canReviewPending) {
         log.info("Fetching place detail by id: {}", id);
         Place place = placeRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Địa điểm không tồn tại với ID: " + id));
+        boolean isOwner = viewerEmail != null && place.getOwner() != null
+                && viewerEmail.equalsIgnoreCase(place.getOwner().getEmail());
+        if (!"ACTIVE".equalsIgnoreCase(place.getStatus()) && !isOwner && !canReviewPending) {
+            throw new ResourceNotFoundException("Địa điểm không tồn tại với ID: " + id);
+        }
         return toDto(place);
     }
 
@@ -126,6 +137,11 @@ public class PlaceService {
      */
     @Transactional
     public PlaceDto setVerified(Long id, boolean verified, String adminEmail) {
+        return setVerified(id, verified, adminEmail, null);
+    }
+
+    @Transactional
+    public PlaceDto setVerified(Long id, boolean verified, String adminEmail, HttpServletRequest httpRequest) {
         Place place = placeRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Địa điểm không tồn tại với ID: " + id));
         place.setIsVerifiedHost(verified);
@@ -136,7 +152,7 @@ public class PlaceService {
             activityLogService.recordLog(saved.getOwner(), verified ? "PLACE_VERIFY" : "PLACE_UNVERIFY",
                     (verified ? "Cấp badge Xác thực cho địa điểm: " : "Gỡ badge Xác thực của địa điểm: ")
                             + saved.getName() + " (#" + id + ") bởi " + adminEmail,
-                    "127.0.0.1", "Admin Portal");
+                    httpRequest);
         } catch (Exception e) {
             log.warn("Failed to record verify badge audit log: {}", e.getMessage());
         }
@@ -145,16 +161,20 @@ public class PlaceService {
 
     @Transactional
     public PlaceDto createPlace(CreatePlaceRequest request, String userEmail) {
+        return createPlace(request, userEmail, null);
+    }
+
+    @Transactional
+    public PlaceDto createPlace(CreatePlaceRequest request, String userEmail, HttpServletRequest httpRequest) {
         log.info("Creating new place: {} by user: {}", request.getName(), userEmail);
         User owner = null;
         if (userEmail != null && !userEmail.isBlank()) {
             owner = userRepository.findByEmail(userEmail).orElse(null);
         }
 
-        boolean isAdminOrMod = false;
+        boolean isAdmin = false;
         if (owner != null && owner.getRoles() != null) {
-            isAdminOrMod = owner.getRoles().stream()
-                    .anyMatch(r -> r.getName().equalsIgnoreCase("ROLE_ADMIN") || r.getName().equalsIgnoreCase("ROLE_MODERATOR"));
+            isAdmin = owner.getRoles().stream().anyMatch(r -> "ROLE_ADMIN".equalsIgnoreCase(r.getName()));
         }
 
         // Quyết định trạng thái khởi tạo và thẩm định AI:
@@ -163,7 +183,7 @@ public class PlaceService {
         String aiModerationStatus;
         String aiModerationNote;
 
-        if (isAdminOrMod && "ACTIVE".equalsIgnoreCase(request.getStatus())) {
+        if (isAdmin && "ACTIVE".equalsIgnoreCase(request.getStatus())) {
             initialStatus = "ACTIVE";
             isVerifiedHost = true;
             aiModerationStatus = "APPROVED_BY_ADMIN";
@@ -174,28 +194,13 @@ public class PlaceService {
             // 2. Kiểm tra tính có thật của địa điểm và địa chỉ.
             // 3. Nếu AI từ chối (trùng, không có thật, nghi vấn) -> KHÔNG xóa mà chuyển toàn bộ sang Admin kiểm duyệt (PENDING_APPROVAL).
             AiPlaceModerationService.PlaceModerationResult aiResult = aiPlaceModerationService.moderatePlace(request);
+            initialStatus = "PENDING_APPROVAL";
+            isVerifiedHost = false;
+            aiModerationStatus = aiResult.getModerationStatus();
             if (aiResult.isApproved()) {
-                initialStatus = "ACTIVE";
-                isVerifiedHost = true;
-                aiModerationStatus = "APPROVED_BY_AI";
-                aiModerationNote = aiResult.getNote();
+                aiModerationNote = "AI sơ duyệt đạt; đang chờ Quản trị viên phê duyệt. " + aiResult.getNote();
             } else {
-                initialStatus = "PENDING_APPROVAL";
-                isVerifiedHost = false;
-                aiModerationStatus = aiResult.getModerationStatus();
                 aiModerationNote = aiResult.getNote();
-
-                // Gửi thông báo đến Quản trị viên vào hàng đợi duyệt (loại trừ chính người tạo nếu là Admin)
-                try {
-                    notificationService.notifyAdmins(
-                            "PLACE_MODERATION",
-                            "Địa điểm mới '" + request.getName() + "' cần thẩm định: " + aiResult.getNote(),
-                            "/admin/places",
-                            owner
-                    );
-                } catch (Exception e) {
-                    log.warn("Failed to notify admins for place moderation: {}", e.getMessage());
-                }
             }
         }
 
@@ -252,6 +257,29 @@ public class PlaceService {
         }
         log.info("Successfully created place ID: {} with status: {}, aiStatus: {} by user: {}",
                 saved.getId(), initialStatus, aiModerationStatus, userEmail);
+
+        if ("PENDING_APPROVAL".equals(initialStatus)) {
+            activityLogService.recordLog(owner, "PLACE_SUBMITTED",
+                    "Đề xuất địa điểm chờ duyệt: '" + saved.getName() + "' (#" + saved.getId() + ")", httpRequest);
+            try {
+                notificationService.notifyAdmins(
+                        "PLACE_MODERATION",
+                        "Địa điểm mới '" + saved.getName() + "' (#" + saved.getId() + ") cần phê duyệt. " + saved.getAiModerationNote(),
+                        "/admin/places",
+                        owner);
+            } catch (Exception e) {
+                log.warn("Failed to notify admins for submitted place {}: {}", saved.getId(), e.getMessage());
+            }
+            if (owner != null) {
+                try {
+                    notificationService.sendNotification(owner, null, "SYSTEM",
+                            "Đề xuất '" + saved.getName() + "' đã được nhận và đang chờ Quản trị viên phê duyệt.",
+                            "/explore");
+                } catch (Exception e) {
+                    log.warn("Failed to notify place submitter {}: {}", saved.getId(), e.getMessage());
+                }
+            }
+        }
 
         return toDto(saved);
     }
@@ -369,6 +397,11 @@ public class PlaceService {
 
     @Transactional
     public PlaceDto updatePlaceByAdmin(Long id, UpdatePlaceRequest request, String adminEmail) {
+        return updatePlaceByAdmin(id, request, adminEmail, null);
+    }
+
+    @Transactional
+    public PlaceDto updatePlaceByAdmin(Long id, UpdatePlaceRequest request, String adminEmail, HttpServletRequest httpRequest) {
         log.info("Admin {} updating place ID: {}", adminEmail, id);
         Place place = placeRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy địa điểm với ID: " + id));
@@ -461,8 +494,7 @@ public class PlaceService {
                     saved.getOwner(),
                     "PLACE_UPDATE",
                     "Admin " + adminEmail + " đã cập nhật thông tin địa điểm: " + saved.getName() + " (#" + id + ")",
-                    "127.0.0.1",
-                    "Admin Portal"
+                    httpRequest
             );
         } catch (Exception e) {
             log.warn("Failed to log activity for place update: {}", e.getMessage());

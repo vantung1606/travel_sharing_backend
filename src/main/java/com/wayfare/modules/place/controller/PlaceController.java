@@ -5,6 +5,7 @@ import com.wayfare.exception.ResourceNotFoundException;
 import com.wayfare.modules.place.dto.CreatePlaceRequest;
 import com.wayfare.modules.place.dto.PlaceDto;
 import com.wayfare.modules.place.service.PlaceService;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -66,19 +67,25 @@ public class PlaceController {
     }
 
     @GetMapping("/{id}")
-    public ResponseEntity<ApiResponse<PlaceDto>> getPlaceById(@PathVariable Long id) {
+    public ResponseEntity<ApiResponse<PlaceDto>> getPlaceById(@PathVariable Long id, Authentication authentication) {
         log.info("REST request to get place detail: id={}", id);
-        PlaceDto place = placeService.getPlaceById(id);
+        String viewerEmail = authentication != null && authentication.isAuthenticated()
+                && !"anonymousUser".equals(authentication.getName()) ? authentication.getName() : null;
+        boolean canReviewPending = authentication != null && authentication.getAuthorities().stream()
+                .anyMatch(authority -> "ROLE_ADMIN".equals(authority.getAuthority())
+                        || "PLACES_VIEW".equals(authority.getAuthority()));
+        PlaceDto place = placeService.getPlaceById(id, viewerEmail, canReviewPending);
         return ResponseEntity.ok(ApiResponse.success("Lấy chi tiết địa điểm thành công", place));
     }
 
     @PostMapping
     public ResponseEntity<ApiResponse<PlaceDto>> createPlace(
             @Valid @RequestBody CreatePlaceRequest request,
-            Authentication authentication) {
+            Authentication authentication,
+            HttpServletRequest httpRequest) {
         String userEmail = requireAuthEmail(authentication);
         log.info("REST request to create new place '{}' by email: {}", request.getName(), userEmail);
-        PlaceDto created = placeService.createPlace(request, userEmail);
+        PlaceDto created = placeService.createPlace(request, userEmail, httpRequest);
         return ResponseEntity.ok(ApiResponse.success("Đăng tải địa điểm mới thành công!", created));
     }
 
@@ -90,7 +97,7 @@ public class PlaceController {
         return ResponseEntity.ok(ApiResponse.success("Lấy danh sách địa điểm của bạn thành công", myPlaces));
     }
 
-    @PreAuthorize("hasAnyRole('ADMIN','MODERATOR')")
+    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','PLACES_VIEW')")
     @GetMapping({"/admin/pending", "/pending"})
     public ResponseEntity<ApiResponse<List<PlaceDto>>> getPendingPlaces() {
         log.info("REST request to get all pending places for admin moderation");
@@ -98,7 +105,7 @@ public class PlaceController {
         return ResponseEntity.ok(ApiResponse.success("Lấy danh sách địa điểm chờ duyệt thành công", pending));
     }
 
-    @PreAuthorize("hasAnyRole('ADMIN','MODERATOR')")
+    @PreAuthorize("hasRole('ADMIN')")
     @PostMapping("/admin/geocode-missing")
     public ResponseEntity<ApiResponse<java.util.Map<String, Object>>> geocodeMissingPlaces() {
         log.info("REST request to geocode all places missing GPS coordinates");
@@ -106,7 +113,7 @@ public class PlaceController {
         return ResponseEntity.ok(ApiResponse.success("Đã đồng bộ tọa độ GPS cho " + count + " địa điểm thành công!", java.util.Map.of("fixedCount", count)));
     }
 
-    @PreAuthorize("hasAnyRole('ADMIN','MODERATOR')")
+    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','PLACES_APPROVE')")
     @PutMapping("/admin/{id}/approve")
     public ResponseEntity<ApiResponse<PlaceDto>> approvePlace(@PathVariable Long id) {
         log.info("REST request to approve place ID: {}", id);
@@ -114,7 +121,7 @@ public class PlaceController {
         return ResponseEntity.ok(ApiResponse.success("Phê duyệt địa điểm thành công!", approved));
     }
 
-    @PreAuthorize("hasAnyRole('ADMIN','MODERATOR')")
+    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','PLACES_REJECT')")
     @PutMapping("/admin/{id}/reject")
     public ResponseEntity<ApiResponse<PlaceDto>> rejectPlace(
             @PathVariable Long id,
@@ -128,31 +135,33 @@ public class PlaceController {
      * Xác thực / bỏ xác thực địa điểm (quy trình Badge "Đã xác thực" — trước
      * đây cờ này chỉ được set ẩn trong DataInitializer, admin không có công cụ).
      */
-    @PreAuthorize("hasAnyRole('ADMIN','MODERATOR')")
+    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','PLACES_UPDATE')")
     @PutMapping("/admin/{id}/verified")
     public ResponseEntity<ApiResponse<PlaceDto>> togglePlaceVerified(
             @PathVariable Long id,
             @RequestParam boolean verified,
-            Authentication authentication) {
+            Authentication authentication,
+            HttpServletRequest httpRequest) {
         log.info("REST request to set verified={} for place ID: {} by {}", verified, id, authentication.getName());
-        PlaceDto updated = placeService.setVerified(id, verified, authentication.getName());
+        PlaceDto updated = placeService.setVerified(id, verified, authentication.getName(), httpRequest);
         return ResponseEntity.ok(ApiResponse.success(
                 verified ? "Đã cấp badge Xác thực cho địa điểm!" : "Đã gỡ badge Xác thực của địa điểm!", updated));
     }
 
-    @PreAuthorize("hasAnyRole('ADMIN','MODERATOR')")
+    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','PLACES_UPDATE')")
     @PutMapping({"/admin/{id}", "/{id}"})
     public ResponseEntity<ApiResponse<PlaceDto>> updatePlace(
             @PathVariable Long id,
             @Valid @RequestBody com.wayfare.modules.place.dto.UpdatePlaceRequest request,
-            Authentication authentication) {
+            Authentication authentication,
+            HttpServletRequest httpRequest) {
         String adminEmail = authentication != null ? authentication.getName() : "ADMIN";
         log.info("REST request to update place ID {} by {}", id, adminEmail);
-        PlaceDto updated = placeService.updatePlaceByAdmin(id, request, adminEmail);
+        PlaceDto updated = placeService.updatePlaceByAdmin(id, request, adminEmail, httpRequest);
         return ResponseEntity.ok(ApiResponse.success("Cập nhật thông tin địa điểm thành công!", updated));
     }
 
-    @PreAuthorize("hasAnyRole('ADMIN','MODERATOR')")
+    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','PLACES_UPDATE')")
     @PutMapping("/admin/{id}/featured")
     public ResponseEntity<ApiResponse<PlaceDto>> updateFeaturedStatus(
             @PathVariable Long id,

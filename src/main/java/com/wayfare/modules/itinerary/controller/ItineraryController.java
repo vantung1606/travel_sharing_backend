@@ -4,6 +4,7 @@ import com.wayfare.common.dto.ApiResponse;
 import com.wayfare.exception.ResourceNotFoundException;
 import com.wayfare.modules.itinerary.dto.*;
 import com.wayfare.modules.itinerary.service.ItineraryService;
+import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
@@ -71,10 +72,11 @@ public class ItineraryController {
     @PostMapping
     public ResponseEntity<ApiResponse<ItineraryDto>> createItinerary(
             @RequestBody ItineraryDto request,
-            Authentication authentication) {
+            Authentication authentication,
+            HttpServletRequest httpRequest) {
         String email = requireAuthEmail(authentication);
         log.info("REST request to create itinerary: '{}' for: {}", request.getTitle(), email);
-        ItineraryDto created = itineraryService.createItinerary(request, email);
+        ItineraryDto created = itineraryService.createItinerary(request, email, httpRequest);
         return ResponseEntity.ok(ApiResponse.success("Tạo lịch trình chuyến đi thành công!", created));
     }
 
@@ -82,10 +84,11 @@ public class ItineraryController {
     public ResponseEntity<ApiResponse<ItineraryDto>> updateItinerary(
             @PathVariable Long id,
             @RequestBody ItineraryDto request,
-            Authentication authentication) {
+            Authentication authentication,
+            HttpServletRequest httpRequest) {
         String email = requireAuthEmail(authentication);
         log.info("REST request to update itinerary id: {} by: {}", id, email);
-        ItineraryDto updated = itineraryService.updateItinerary(id, request, email);
+        ItineraryDto updated = itineraryService.updateItinerary(id, request, email, httpRequest);
         return ResponseEntity.ok(ApiResponse.success("Cập nhật lịch trình thành công!", updated));
     }
 
@@ -93,14 +96,15 @@ public class ItineraryController {
     public ResponseEntity<ApiResponse<ItineraryDto>> toggleVisibility(
             @PathVariable Long id,
             @RequestBody(required = false) Map<String, Object> body,
-            Authentication authentication) {
+            Authentication authentication,
+            HttpServletRequest httpRequest) {
         String email = requireAuthEmail(authentication);
         Boolean isPublic = null;
         if (body != null && body.containsKey("isPublic") && body.get("isPublic") != null) {
             isPublic = Boolean.valueOf(body.get("isPublic").toString());
         }
         log.info("REST request to toggle visibility for itinerary id: {} to: {} by: {}", id, isPublic, email);
-        ItineraryDto updated = itineraryService.toggleVisibility(id, isPublic, email);
+        ItineraryDto updated = itineraryService.toggleVisibility(id, isPublic, email, httpRequest);
         return ResponseEntity.ok(ApiResponse.success(
                 Boolean.TRUE.equals(updated.getIsPublic())
                         ? "Lịch trình đã được chuyển sang chế độ CÔNG KHAI thành công!"
@@ -225,20 +229,22 @@ public class ItineraryController {
     @PostMapping("/{id}/clone")
     public ResponseEntity<ApiResponse<ItineraryDto>> cloneItinerary(
             @PathVariable Long id,
-            Authentication authentication) {
+            Authentication authentication,
+            HttpServletRequest httpRequest) {
         String email = requireAuthEmail(authentication);
         log.info("REST request to clone itinerary id: {} by: {}", id, email);
-        ItineraryDto cloned = itineraryService.cloneItinerary(id, email);
+        ItineraryDto cloned = itineraryService.cloneItinerary(id, email, httpRequest);
         return ResponseEntity.ok(ApiResponse.success("Sao chép lịch trình thành công!", cloned));
     }
 
     @PostMapping("/ai-quick-generate")
     public ResponseEntity<ApiResponse<ItineraryDto>> aiQuickGenerate(
             @RequestBody AiTripGenerateRequest request,
-            Authentication authentication) {
+            Authentication authentication,
+            HttpServletRequest httpRequest) {
         String email = requireAuthEmail(authentication);
         log.info("REST request to AI quick generate itinerary for: {}", email);
-        ItineraryDto generated = itineraryService.aiQuickGenerate(request, email);
+        ItineraryDto generated = itineraryService.aiQuickGenerate(request, email, httpRequest);
         return ResponseEntity.ok(ApiResponse.success("Đã khởi tạo lộ trình AI thông minh!", generated));
     }
 }

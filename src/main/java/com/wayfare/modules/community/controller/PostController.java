@@ -86,8 +86,15 @@ public class PostController {
             Authentication authentication) {
         String effectiveEmail = extractViewerEmail(authentication);
         log.info("REST request to get post detail: id={}, viewer={}", id, effectiveEmail);
-        PostDto post = postService.getPostById(id, effectiveEmail);
+        boolean canReviewPending = hasAuthority(authentication, "ROLE_ADMIN", "POSTS_VIEW");
+        PostDto post = postService.getPostById(id, effectiveEmail, canReviewPending);
         return ResponseEntity.ok(ApiResponse.success("Lấy chi tiết bài viết thành công", post));
+    }
+
+    private boolean hasAuthority(Authentication authentication, String... authorities) {
+        return authentication != null && authentication.isAuthenticated()
+                && authentication.getAuthorities().stream()
+                .anyMatch(authority -> java.util.Arrays.asList(authorities).contains(authority.getAuthority()));
     }
 
     @PostMapping

@@ -59,7 +59,7 @@ public class AdminReportService {
                 return activityLogService.extractClientIp(req);
             }
         } catch (Exception ignored) {}
-        return "118.69.190.10";
+        return "Unknown";
     }
 
     private String extractUserAgent() {
@@ -67,11 +67,10 @@ public class AdminReportService {
             org.springframework.web.context.request.RequestAttributes attrs = org.springframework.web.context.request.RequestContextHolder.getRequestAttributes();
             if (attrs instanceof org.springframework.web.context.request.ServletRequestAttributes) {
                 jakarta.servlet.http.HttpServletRequest req = ((org.springframework.web.context.request.ServletRequestAttributes) attrs).getRequest();
-                String ua = req.getHeader("User-Agent");
-                if (ua != null && !ua.isBlank()) return ua;
+                return activityLogService.extractClientUserAgent(req);
             }
         } catch (Exception ignored) {}
-        return "Wayfare Admin Moderation Console";
+        return "Unknown";
     }
 
     public AdminReportMetricsDto getMetrics() {

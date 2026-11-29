@@ -11,6 +11,7 @@ import com.wayfare.modules.itinerary.dto.ItineraryDetailDto;
 import com.wayfare.modules.itinerary.dto.ReorderItineraryDetailRequest;
 
 import com.wayfare.entity.*;
+import jakarta.servlet.http.HttpServletRequest;
 import com.wayfare.exception.ResourceNotFoundException;
 import com.wayfare.repository.ItineraryRepository;
 import com.wayfare.repository.ItineraryDetailRepository;
@@ -22,6 +23,8 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -98,17 +101,18 @@ public class ItineraryService {
                     .collect(Collectors.toList());
         }
 
-        boolean isAdmin = false;
+        boolean canViewAll = false;
         if (viewerEmail != null && !viewerEmail.isBlank()) {
             User user = userRepository.findByEmail(viewerEmail.trim()).orElse(null);
-            if (user != null && user.getRoles() != null && user.getRoles().stream()
-                    .anyMatch(r -> "ROLE_ADMIN".equalsIgnoreCase(r.getName()) || "ROLE_MODERATOR".equalsIgnoreCase(r.getName()))) {
-                isAdmin = true;
+            boolean isAdmin = user != null && user.getRoles() != null && user.getRoles().stream()
+                    .anyMatch(r -> "ROLE_ADMIN".equalsIgnoreCase(r.getName()));
+            if (isAdmin || hasAuthorityFor(viewerEmail, "ITINERARIES_VIEW")) {
+                canViewAll = true;
             }
         }
 
         List<Itinerary> list;
-        if (isAdmin) {
+        if (canViewAll) {
             list = itineraryRepository.findAllWithCreator();
         } else if (viewerEmail != null && !viewerEmail.isBlank()) {
             List<Itinerary> publicList = itineraryRepository.findPublicWithCreator();
@@ -153,6 +157,11 @@ public class ItineraryService {
 
     @Transactional
     public ItineraryDto createItinerary(ItineraryDto request, String creatorEmail) {
+        return createItinerary(request, creatorEmail, null);
+    }
+
+    @Transactional
+    public ItineraryDto createItinerary(ItineraryDto request, String creatorEmail, HttpServletRequest httpRequest) {
         log.info("Creating new itinerary: title='{}', destination='{}' by user='{}'",
                 request.getTitle(), request.getDestination(), creatorEmail);
 
@@ -219,8 +228,7 @@ public class ItineraryService {
                     creator,
                     Boolean.TRUE.equals(request.getIsAiGenerated()) ? "AI_PLANNER_GENERATE" : "CREATE_ITINERARY",
                     "Tạo lịch trình mới: '" + saved.getTitle() + "' (" + saved.getDestination() + ")",
-                    "127.0.0.1",
-                    "Web Client"
+                    httpRequest
             );
         } catch (Exception e) {
             log.warn("Failed to dispatch creation notification or activity log: {}", e.getMessage());
@@ -231,6 +239,11 @@ public class ItineraryService {
 
     @Transactional
     public ItineraryDto updateItinerary(Long id, ItineraryDto request, String email) {
+        return updateItinerary(id, request, email, null);
+    }
+
+    @Transactional
+    public ItineraryDto updateItinerary(Long id, ItineraryDto request, String email, HttpServletRequest httpRequest) {
         log.info("Updating itinerary id: {} by user: {}", id, email);
         Itinerary itinerary = itineraryRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Itinerary not found with id: " + id));
@@ -238,9 +251,10 @@ public class ItineraryService {
         User user = getUserByEmail(email);
         boolean isOwner = itinerary.getCreator() != null && itinerary.getCreator().getId().equals(user.getId());
         boolean isAdmin = user.getRoles() != null && user.getRoles().stream()
-                .anyMatch(r -> "ROLE_ADMIN".equalsIgnoreCase(r.getName()) || "ROLE_MODERATOR".equalsIgnoreCase(r.getName()));
+                .anyMatch(r -> "ROLE_ADMIN".equalsIgnoreCase(r.getName()));
+        boolean canModerate = isAdmin || hasAuthorityFor(email, "ITINERARIES_UPDATE");
 
-        if (!isOwner && !isAdmin) {
+        if (!isOwner && !canModerate) {
             throw new org.springframework.security.access.AccessDeniedException("Bạn không có quyền chỉnh sửa lịch trình này!");
         }
 
@@ -261,8 +275,7 @@ public class ItineraryService {
                     user,
                     "UPDATE_ITINERARY",
                     "Cập nhật thông tin lịch trình: '" + saved.getTitle() + "' (" + saved.getDestination() + ")",
-                    "127.0.0.1",
-                    "Web/App Client"
+                    httpRequest
             );
         } catch (Exception e) {
             log.warn("Non-critical error logging itinerary update: {}", e.getMessage());
@@ -273,6 +286,11 @@ public class ItineraryService {
 
     @Transactional
     public ItineraryDto toggleVisibility(Long id, Boolean isPublic, String email) {
+        return toggleVisibility(id, isPublic, email, null);
+    }
+
+    @Transactional
+    public ItineraryDto toggleVisibility(Long id, Boolean isPublic, String email, HttpServletRequest httpRequest) {
         log.info("Toggling visibility for itinerary id: {} to {} by user: {}", id, isPublic, email);
         Itinerary itinerary = itineraryRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy lịch trình với id: " + id));
@@ -280,9 +298,10 @@ public class ItineraryService {
         User user = getUserByEmail(email);
         boolean isOwner = itinerary.getCreator() != null && itinerary.getCreator().getId().equals(user.getId());
         boolean isAdmin = user.getRoles() != null && user.getRoles().stream()
-                .anyMatch(r -> "ROLE_ADMIN".equalsIgnoreCase(r.getName()) || "ROLE_MODERATOR".equalsIgnoreCase(r.getName()));
+                .anyMatch(r -> "ROLE_ADMIN".equalsIgnoreCase(r.getName()));
+        boolean canModerate = isAdmin || hasAuthorityFor(email, "ITINERARIES_UPDATE");
 
-        if (!isOwner && !isAdmin) {
+        if (!isOwner && !canModerate) {
             throw new org.springframework.security.access.AccessDeniedException("Bạn không có quyền thay đổi trạng thái công khai của lịch trình này!");
         }
 
@@ -298,8 +317,7 @@ public class ItineraryService {
                     user,
                     "ITINERARY_VISIBILITY_CHANGE",
                     "Chuyển chế độ lịch trình '" + saved.getTitle() + "' sang: " + (Boolean.TRUE.equals(saved.getIsPublic()) ? "CÔNG KHAI" : "RIÊNG TƯ"),
-                    "127.0.0.1",
-                    "Web/App Client"
+                    httpRequest
             );
         } catch (Exception ex) {
             log.warn("Non-critical activity log error: {}", ex.getMessage());
@@ -313,6 +331,13 @@ public class ItineraryService {
         log.info("Deleting itinerary id: {} by user: {}", id, email);
         Itinerary itinerary = itineraryRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Itinerary not found with id: " + id));
+        User user = getUserByEmail(email);
+        boolean isOwner = itinerary.getCreator() != null && itinerary.getCreator().getId().equals(user.getId());
+        boolean isAdmin = user.getRoles() != null && user.getRoles().stream()
+                .anyMatch(role -> "ROLE_ADMIN".equalsIgnoreCase(role.getName()));
+        if (!isOwner && !isAdmin && !hasAuthorityFor(email, "ITINERARIES_DELETE")) {
+            throw new org.springframework.security.access.AccessDeniedException("Bạn không có quyền xóa lịch trình này.");
+        }
 
         // Unlink any community posts referencing this itinerary so FK doesn't fail
         postRepository.unlinkItinerary(id);
@@ -330,6 +355,7 @@ public class ItineraryService {
         log.info("Adding detail stop to itinerary id: {} by user: {}", itineraryId, email);
         Itinerary itinerary = itineraryRepository.findById(itineraryId)
                 .orElseThrow(() -> new ResourceNotFoundException("Itinerary not found with id: " + itineraryId));
+        requireCanUpdateItinerary(itinerary, email);
 
         int targetDay = (dto.getDayNumber() != null && dto.getDayNumber() > 0) ? dto.getDayNumber() : 1;
         int targetVisitOrder = (dto.getVisitOrder() != null && dto.getVisitOrder() > 0)
@@ -369,6 +395,7 @@ public class ItineraryService {
         log.info("Updating detail stop id: {} by user: {}", detailId, email);
         ItineraryDetail detail = itineraryDetailRepository.findById(detailId)
                 .orElseThrow(() -> new ResourceNotFoundException("Detail not found with id: " + detailId));
+        requireCanUpdateItinerary(detail.getItinerary(), email);
 
         if (dto.getLocationName() != null) detail.setLocationName(dto.getLocationName());
         if (dto.getLocationAddress() != null) detail.setLocationAddress(dto.getLocationAddress());
@@ -391,6 +418,7 @@ public class ItineraryService {
         log.info("Deleting detail stop id: {} by user: {}", detailId, email);
         ItineraryDetail detail = itineraryDetailRepository.findById(detailId)
                 .orElseThrow(() -> new ResourceNotFoundException("Detail not found with id: " + detailId));
+        requireCanUpdateItinerary(detail.getItinerary(), email);
         itineraryDetailRepository.delete(detail);
     }
 
@@ -400,14 +428,7 @@ public class ItineraryService {
         Itinerary itinerary = itineraryRepository.findById(itineraryId)
                 .orElseThrow(() -> new ResourceNotFoundException("Itinerary not found with id: " + itineraryId));
 
-        User user = getUserByEmail(email);
-        boolean isOwner = itinerary.getCreator() != null && itinerary.getCreator().getId().equals(user.getId());
-        boolean isAdmin = user.getRoles() != null && user.getRoles().stream()
-                .anyMatch(r -> "ROLE_ADMIN".equalsIgnoreCase(r.getName()) || "ROLE_MODERATOR".equalsIgnoreCase(r.getName()));
-
-        if (!isOwner && !isAdmin) {
-            throw new org.springframework.security.access.AccessDeniedException("Bạn không có quyền sắp xếp lại lịch trình này!");
-        }
+        requireCanUpdateItinerary(itinerary, email);
 
         if (items != null && !items.isEmpty()) {
             for (ReorderItineraryDetailRequest item : items) {
@@ -660,6 +681,11 @@ public class ItineraryService {
 
     @Transactional
     public ItineraryDto cloneItinerary(Long sourceId, String requesterEmail) {
+        return cloneItinerary(sourceId, requesterEmail, null);
+    }
+
+    @Transactional
+    public ItineraryDto cloneItinerary(Long sourceId, String requesterEmail, HttpServletRequest httpRequest) {
         log.info("Cloning itinerary id: {} for user: {}", sourceId, requesterEmail);
         Itinerary source = itineraryRepository.findById(sourceId)
                 .orElseThrow(() -> new ResourceNotFoundException("Itinerary not found with id: " + sourceId));
@@ -734,8 +760,7 @@ public class ItineraryService {
                     requester,
                     "CLONE_ITINERARY",
                     "Sao chép lịch trình: " + source.getTitle(),
-                    "127.0.0.1",
-                    "Web Client"
+                    httpRequest
             );
         } catch (Exception e) {
             log.warn("Non-critical error logging clone activity: {}", e.getMessage());
@@ -748,6 +773,11 @@ public class ItineraryService {
 
     @Transactional
     public ItineraryDto aiQuickGenerate(AiTripGenerateRequest request, String requesterEmail) {
+        return aiQuickGenerate(request, requesterEmail, null);
+    }
+
+    @Transactional
+    public ItineraryDto aiQuickGenerate(AiTripGenerateRequest request, String requesterEmail, HttpServletRequest httpRequest) {
         log.info("AI Quick generating trip for dest='{}', budget='{}', style='{}', dur='{}' by='{}'",
                 request.getDestination(), request.getBudget(), request.getStyle(), request.getDuration(), requesterEmail);
 
@@ -871,8 +901,7 @@ public class ItineraryService {
                     requester,
                     "AI_GENERATE_ITINERARY",
                     "Khởi tạo lộ trình AI: " + saved.getTitle(),
-                    "127.0.0.1",
-                    "Web Client"
+                    httpRequest
             );
         } catch (Exception e) {
             log.warn("Non-critical error logging AI generation: {}", e.getMessage());
@@ -889,6 +918,26 @@ public class ItineraryService {
         }
         return userRepository.findByEmail(email.trim())
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy người dùng với email: " + email));
+    }
+
+    private boolean hasAuthorityFor(String email, String permission) {
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        return authentication != null
+                && authentication.isAuthenticated()
+                && email.equalsIgnoreCase(authentication.getName())
+                && authentication.getAuthorities().stream()
+                .anyMatch(authority -> permission.equals(authority.getAuthority()));
+    }
+
+    private void requireCanUpdateItinerary(Itinerary itinerary, String email) {
+        User user = getUserByEmail(email);
+        boolean isOwner = itinerary != null && itinerary.getCreator() != null
+                && itinerary.getCreator().getId().equals(user.getId());
+        boolean isAdmin = user.getRoles() != null && user.getRoles().stream()
+                .anyMatch(role -> "ROLE_ADMIN".equalsIgnoreCase(role.getName()));
+        if (!isOwner && !isAdmin && !hasAuthorityFor(email, "ITINERARIES_UPDATE")) {
+            throw new org.springframework.security.access.AccessDeniedException("Bạn không có quyền chỉnh sửa lịch trình này!");
+        }
     }
 }
 

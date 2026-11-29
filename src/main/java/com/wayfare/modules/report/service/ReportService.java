@@ -3,6 +3,7 @@ package com.wayfare.modules.report.service;
 import com.wayfare.entity.*;
 import com.wayfare.exception.ResourceNotFoundException;
 import com.wayfare.modules.admin.service.ActivityLogService;
+import jakarta.servlet.http.HttpServletRequest;
 import com.wayfare.modules.notification.service.NotificationService;
 import com.wayfare.modules.place.service.ReviewService;
 import com.wayfare.modules.report.dto.CreateReportRequest;
@@ -33,6 +34,11 @@ public class ReportService {
 
     @Transactional
     public ReportDto submitReport(CreateReportRequest request, String reporterEmail) {
+        return submitReport(request, reporterEmail, null);
+    }
+
+    @Transactional
+    public ReportDto submitReport(CreateReportRequest request, String reporterEmail, HttpServletRequest httpRequest) {
         log.info("Submitting report for targetType={} targetId={} by user={}",
                 request.getTargetType(), request.getTargetId(), reporterEmail);
 
@@ -129,7 +135,8 @@ public class ReportService {
             activityLogService.recordLog(
                     reporter,
                     "USER_SUBMIT_REPORT",
-                    "Thành viên " + reporter.getFullName() + " gửi báo cáo [" + targetType + " #" + request.getTargetId() + "]: " + request.getReason()
+                    "Thành viên " + reporter.getFullName() + " gửi báo cáo [" + targetType + " #" + request.getTargetId() + "]: " + request.getReason(),
+                    httpRequest
             );
         } catch (Exception ignored) {}
 
@@ -157,8 +164,20 @@ public class ReportService {
         return reports.stream().map(this::toDto).collect(Collectors.toList());
     }
 
+    @Transactional(readOnly = true)
+    public String getReportTargetType(Long reportId) {
+        return reportRepository.findById(reportId)
+                .map(Report::getTargetType)
+                .orElseThrow(() -> new ResourceNotFoundException("Báo cáo không tồn tại với ID: " + reportId));
+    }
+
     @Transactional
     public ReportDto resolveReport(Long reportId, String action, String notes, String adminEmail) {
+        return resolveReport(reportId, action, notes, adminEmail, null);
+    }
+
+    @Transactional
+    public ReportDto resolveReport(Long reportId, String action, String notes, String adminEmail, HttpServletRequest httpRequest) {
         log.info("Admin {} resolving report ID {} with action={}, notes={}", adminEmail, reportId, action, notes);
 
         Report report = reportRepository.findById(reportId)
@@ -280,7 +299,8 @@ public class ReportService {
             activityLogService.recordLog(
                     admin,
                     "ADMIN_RESOLVE_REPORT",
-                    "Quản trị viên " + adminEmail + " đã xử lý báo cáo #" + reportId + " [" + targetType + " #" + targetId + "] (" + enforcementSummary + ")"
+                    "Quản trị viên " + adminEmail + " đã xử lý báo cáo #" + reportId + " [" + targetType + " #" + targetId + "] (" + enforcementSummary + ")",
+                    httpRequest
             );
         } catch (Exception ignored) {}
 

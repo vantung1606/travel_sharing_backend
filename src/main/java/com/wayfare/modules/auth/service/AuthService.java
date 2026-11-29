@@ -97,9 +97,7 @@ public class AuthService {
         User savedUser = userRepository.save(newUser);
         log.info("User registered successfully. Assigned ID: {}, Handle: {}", savedUser.getId(), savedUser.getHandle());
 
-        String ip = activityLogService.extractClientIp(httpRequest);
-        String ua = httpRequest != null && httpRequest.getHeader("User-Agent") != null ? httpRequest.getHeader("User-Agent") : "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/128.0.0.0 Safari/537.36";
-        activityLogService.recordLog(savedUser, "REGISTER", "Người dùng tạo tài khoản mới: " + savedUser.getEmail(), ip, ua);
+        activityLogService.recordLog(savedUser, "REGISTER", "Người dùng tạo tài khoản mới: " + savedUser.getEmail(), httpRequest);
 
         String token = tokenProvider.generateToken(savedUser);
 
@@ -171,9 +169,7 @@ public class AuthService {
         userRepository.save(user);
         log.info("Login successful for user ID: {}, email: {}. Updated lastLoginAt.", user.getId(), user.getEmail());
 
-        String ip = activityLogService.extractClientIp(httpRequest);
-        String ua = httpRequest != null && httpRequest.getHeader("User-Agent") != null ? httpRequest.getHeader("User-Agent") : "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/128.0.0.0 Safari/537.36";
-        activityLogService.recordLog(user, "LOGIN", "Đăng nhập thành công vào hệ thống Wayfare Portal", ip, ua);
+        activityLogService.recordLog(user, "LOGIN", "Đăng nhập thành công vào hệ thống Wayfare", httpRequest);
 
         String token = tokenProvider.generateToken(user);
 
@@ -207,12 +203,8 @@ public class AuthService {
             log.warn("Logout initiated with unregistered or empty email: {}", email);
         }
 
+        activityLogService.recordLog(user, "LOGOUT", "Người dùng đã đăng xuất khỏi hệ thống Wayfare", httpRequest);
         String ip = activityLogService.extractClientIp(httpRequest);
-        String ua = httpRequest != null && httpRequest.getHeader("User-Agent") != null
-                ? httpRequest.getHeader("User-Agent")
-                : "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/128.0.0.0 Safari/537.36";
-
-        activityLogService.recordLog(user, "LOGOUT", "Người dùng đã đăng xuất khỏi hệ thống Wayfare Portal", ip, ua);
         log.info("Audit activity log recorded for LOGOUT: user={}, ip={}", user != null ? user.getEmail() : "anonymous", ip);
     }
 
@@ -279,13 +271,9 @@ public class AuthService {
         }
 
         // Record audit activity log
-        String ip = activityLogService.extractClientIp(httpRequest);
-        String ua = httpRequest != null && httpRequest.getHeader("User-Agent") != null
-                ? httpRequest.getHeader("User-Agent")
-                : "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/128.0.0.0 Safari/537.36";
         String action = isNewUser ? "REGISTER_GOOGLE" : "LOGIN_GOOGLE";
         String details = isNewUser ? "Đăng ký tài khoản mới qua Google Sign-In: " + email : "Đăng nhập thành công qua Google Sign-In: " + email;
-        activityLogService.recordLog(user, action, details, ip, ua);
+        activityLogService.recordLog(user, action, details, httpRequest);
 
         // Generate production JWT token
         String token = tokenProvider.generateToken(user);

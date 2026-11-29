@@ -132,6 +132,16 @@ public class ChatController {
         return ResponseEntity.ok(ApiResponse.success("Xóa cuộc trò chuyện thành công", null));
     }
 
+    @DeleteMapping("/rooms/{roomId}/messages/{messageId}")
+    public ResponseEntity<ApiResponse<Void>> deleteMessage(
+            @PathVariable Long roomId,
+            @PathVariable Long messageId,
+            Authentication authentication) {
+        User user = resolveUser(authentication);
+        chatService.deleteMessage(roomId, messageId, user);
+        return ResponseEntity.ok(ApiResponse.success("Đã xóa tin nhắn", null));
+    }
+
     @GetMapping("/rooms/{roomId}/members")
     public ResponseEntity<ApiResponse<List<ChatMemberDto>>> getRoomMembers(
             @PathVariable Long roomId,

@@ -5,6 +5,7 @@ import com.wayfare.exception.ResourceNotFoundException;
 import com.wayfare.modules.admin.service.AdminUserService;
 import com.wayfare.modules.auth.dto.RegisterRequest;
 import com.wayfare.modules.user.dto.UserDto;
+import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
@@ -73,10 +74,11 @@ public class AdminUserController {
     public ResponseEntity<ApiResponse<UserDto>> toggleUserStatus(
             @PathVariable Long id,
             @RequestParam(value = "adminEmail", required = false) String adminEmail,
-            Authentication authentication) {
+            Authentication authentication,
+            HttpServletRequest request) {
         String effectiveAdminEmail = requireAdminEmail(authentication, adminEmail);
         log.info("REST request to toggle status for user id: {} by admin: {}", id, effectiveAdminEmail);
-        UserDto updated = adminUserService.toggleUserStatus(id, effectiveAdminEmail);
+        UserDto updated = adminUserService.toggleUserStatus(id, effectiveAdminEmail, request);
         String action = Boolean.TRUE.equals(updated.getIsLocked()) ? "Đã khóa tài khoản" : "Đã kích hoạt lại tài khoản";
         return ResponseEntity.ok(ApiResponse.success(action + " thành công!", updated));
     }
@@ -87,11 +89,12 @@ public class AdminUserController {
             @PathVariable Long id,
             @RequestBody Map<String, String> payload,
             @RequestParam(value = "adminEmail", required = false) String adminEmail,
-            Authentication authentication) {
+            Authentication authentication,
+            HttpServletRequest request) {
         String effectiveAdminEmail = requireAdminEmail(authentication, adminEmail);
         String roleName = payload.getOrDefault("role", "ROLE_USER");
         log.info("REST request to update role for user id: {} to '{}' by admin: {}", id, roleName, effectiveAdminEmail);
-        UserDto updated = adminUserService.updateUserRole(id, roleName, effectiveAdminEmail);
+        UserDto updated = adminUserService.updateUserRole(id, roleName, effectiveAdminEmail, request);
         return ResponseEntity.ok(ApiResponse.success("Cập nhật phân quyền người dùng thành công!", updated));
     }
 
@@ -113,11 +116,12 @@ public class AdminUserController {
     public ResponseEntity<ApiResponse<UserDto>> setUserVerified(
             @PathVariable Long id,
             @RequestBody Map<String, Boolean> payload,
-            Authentication authentication) {
+            Authentication authentication,
+            HttpServletRequest request) {
         String adminEmail = requireAdminEmail(authentication, null);
         boolean verified = Boolean.TRUE.equals(payload.get("verified"));
         log.info("REST request to set verified={} for user id: {} by: {}", verified, id, adminEmail);
-        UserDto updated = adminUserService.setUserVerified(id, verified, adminEmail);
+        UserDto updated = adminUserService.setUserVerified(id, verified, adminEmail, request);
         return ResponseEntity.ok(ApiResponse.success(
                 verified ? "Đã cấp badge Xác thực cho người dùng!" : "Đã gỡ badge Xác thực!", updated));
     }
@@ -129,10 +133,11 @@ public class AdminUserController {
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<ApiResponse<Map<String, Object>>> resetPassword(
             @PathVariable Long id,
-            Authentication authentication) {
+            Authentication authentication,
+            HttpServletRequest request) {
         String adminEmail = requireAdminEmail(authentication, null);
         log.info("REST request to reset password for user id: {} by: {}", id, adminEmail);
-        Map<String, Object> result = adminUserService.resetPassword(id, adminEmail);
+        Map<String, Object> result = adminUserService.resetPassword(id, adminEmail, request);
         return ResponseEntity.ok(ApiResponse.success("Đã đặt lại mật khẩu. Vui lòng lưu mật khẩu tạm ngay!", result));
     }
 

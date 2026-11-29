@@ -22,7 +22,7 @@ public class AdminStatsController {
      * Accessible by both ADMIN and MODERATOR.
      */
     @GetMapping
-    @PreAuthorize("hasAnyRole('ADMIN', 'MODERATOR')")
+    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','DASHBOARD_VIEW','STATISTICS_VIEW')")
     public ResponseEntity<AdminStatsDto> getSystemStats() {
         log.info("Staff member requested system statistics");
         AdminStatsDto stats = adminStatsService.getSystemStats();

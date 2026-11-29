@@ -14,6 +14,7 @@ import com.wayfare.repository.RoleRepository;
 import com.wayfare.repository.SavedPlaceRepository;
 import com.wayfare.repository.UserFollowRepository;
 import com.wayfare.repository.UserRepository;
+import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
@@ -79,6 +80,11 @@ public class AdminUserService {
 
     @Transactional
     public UserDto toggleUserStatus(Long userId, String adminEmail) {
+        return toggleUserStatus(userId, adminEmail, null);
+    }
+
+    @Transactional
+    public UserDto toggleUserStatus(Long userId, String adminEmail, HttpServletRequest request) {
         log.info("Admin '{}' toggling status for user id: {}", adminEmail, userId);
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new ResourceNotFoundException("User not found with id: " + idForLog(userId)));
@@ -97,7 +103,7 @@ public class AdminUserService {
         User saved = userRepository.save(user);
         String actionType = currentlyLocked ? "USER_UNLOCK" : "USER_LOCK";
         String details = (currentlyLocked ? "Mở khóa tài khoản: " : "Khóa tài khoản: ") + user.getEmail() + " bởi Admin " + adminEmail;
-        activityLogService.recordLog(user, actionType, details, "127.0.0.1", "Admin Portal");
+        activityLogService.recordLog(user, actionType, details, request);
 
         // Send real notification to the affected user
         try {
@@ -117,6 +123,11 @@ public class AdminUserService {
 
     @Transactional
     public UserDto updateUserRole(Long userId, String roleName, String adminEmail) {
+        return updateUserRole(userId, roleName, adminEmail, null);
+    }
+
+    @Transactional
+    public UserDto updateUserRole(Long userId, String roleName, String adminEmail, HttpServletRequest request) {
         log.info("Admin '{}' updating role to '{}' for user id: {}", adminEmail, roleName, userId);
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new ResourceNotFoundException("User not found with id: " + userId));
@@ -152,7 +163,7 @@ public class AdminUserService {
         user.setRoles(roles);
         User saved = userRepository.save(user);
         log.info("Successfully updated roles for user id: {} -> {}", userId, roles.stream().map(Role::getName).collect(Collectors.joining(", ")));
-        activityLogService.recordLog(user, "ROLE_MANAGEMENT", "Cập nhật phân quyền tài khoản " + user.getEmail() + " thành " + targetRole + " bởi Admin " + adminEmail, "127.0.0.1", "Admin Portal");
+        activityLogService.recordLog(user, "ROLE_MANAGEMENT", "Cập nhật phân quyền tài khoản " + user.getEmail() + " thành " + targetRole + " bởi Admin " + adminEmail, request);
 
         // Send real notification to user
         try {
@@ -254,6 +265,11 @@ public class AdminUserService {
      */
     @Transactional
     public UserDto setUserVerified(Long userId, boolean verified, String adminEmail) {
+        return setUserVerified(userId, verified, adminEmail, null);
+    }
+
+    @Transactional
+    public UserDto setUserVerified(Long userId, boolean verified, String adminEmail, HttpServletRequest request) {
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new ResourceNotFoundException("User not found with id: " + idForLog(userId)));
         user.setIsVerified(verified);
@@ -261,7 +277,7 @@ public class AdminUserService {
         activityLogService.recordLog(user, verified ? "USER_VERIFY" : "USER_UNVERIFY",
                 (verified ? "Cấp badge Xác thực cho tài khoản: " : "Gỡ badge Xác thực của tài khoản: ")
                         + user.getEmail() + " bởi Admin " + adminEmail,
-                "127.0.0.1", "Admin Portal");
+                request);
         return mapToDto(saved);
     }
 
@@ -272,6 +288,11 @@ public class AdminUserService {
      */
     @Transactional
     public Map<String, Object> resetPassword(Long userId, String adminEmail) {
+        return resetPassword(userId, adminEmail, null);
+    }
+
+    @Transactional
+    public Map<String, Object> resetPassword(Long userId, String adminEmail, HttpServletRequest request) {
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new ResourceNotFoundException("User not found with id: " + idForLog(userId)));
 
@@ -281,7 +302,7 @@ public class AdminUserService {
         log.info("Admin '{}' reset password for user id: {}", adminEmail, userId);
         activityLogService.recordLog(user, "USER_RESET_PASSWORD",
                 "Quản trị viên " + adminEmail + " đặt lại mật khẩu cho tài khoản " + user.getEmail(),
-                "127.0.0.1", "Admin Portal");
+                request);
 
         try {
             notificationService.sendNotification(user, null, "SYSTEM",

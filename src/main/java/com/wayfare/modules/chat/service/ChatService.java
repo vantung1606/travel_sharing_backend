@@ -1045,6 +1045,41 @@ public class ChatService {
         log.info("Successfully deleted room {}", roomId);
     }
 
+    @Transactional
+    public void deleteMessage(Long roomId, Long messageId, User currentUser) {
+        ChatMessage message = chatMessageRepository.findById(messageId)
+                .orElseThrow(() -> new ResourceNotFoundException("Tin nhắn không tồn tại."));
+        if (message.getChatRoom() == null || !roomId.equals(message.getChatRoom().getId())) {
+            throw new ResourceNotFoundException("Tin nhắn không thuộc cuộc trò chuyện này.");
+        }
+        if (!chatMemberRepository.existsByChatRoomIdAndUserId(roomId, currentUser.getId())) {
+            throw new IllegalArgumentException("Bạn không có quyền xóa tin nhắn trong cuộc trò chuyện này.");
+        }
+        if (message.getSender() == null || !currentUser.getId().equals(message.getSender().getId())) {
+            throw new IllegalArgumentException("Bạn chỉ có thể xóa tin nhắn do chính mình gửi.");
+        }
+
+        ChatRoom room = message.getChatRoom();
+        chatMessageRepository.delete(message);
+        room.setUpdatedAt(LocalDateTime.now());
+        chatRoomRepository.save(room);
+
+        try {
+            messagingTemplate.convertAndSend("/topic/room." + roomId, Map.of(
+                    "type", "MESSAGE_DELETED",
+                    "roomId", roomId,
+                    "messageId", messageId
+            ));
+            for (ChatMember member : chatMemberRepository.findByChatRoomId(roomId)) {
+                if (member.getUser() == null) continue;
+                String userTopic = "/topic/user." + member.getUser().getId() + ".chat";
+                messagingTemplate.convertAndSend(userTopic, mapToRoomDto(room, member.getUser()));
+            }
+        } catch (Exception e) {
+            log.warn("Could not broadcast deletion for chat message {}: {}", messageId, e.getMessage());
+        }
+    }
+
     @Transactional(readOnly = true)
     public List<ChatMemberDto> getRoomMembers(Long roomId, User currentUser) {
         log.info("Fetching members for room {} by user {}", roomId, currentUser.getEmail());

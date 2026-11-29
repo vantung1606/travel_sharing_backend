@@ -211,9 +211,24 @@ public class PostService {
 
     @Transactional(readOnly = true)
     public PostDto getPostById(Long id, String currentUserEmail) {
+        return getPostById(id, currentUserEmail, false);
+    }
+
+    @Transactional(readOnly = true)
+    public PostDto getPostById(Long id, String currentUserEmail, boolean canReviewPending) {
         Post post = postRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Bài viết không tồn tại với ID: " + id));
         User currentUser = resolveUser(currentUserEmail);
+        boolean isOwner = currentUser != null && post.getAuthor() != null
+                && currentUser.getId().equals(post.getAuthor().getId());
+        if (!"ACTIVE".equalsIgnoreCase(post.getStatus())
+                && !("PENDING_REVIEW".equalsIgnoreCase(post.getStatus()) && isOwner)
+                && !("PENDING_REVIEW".equalsIgnoreCase(post.getStatus()) && canReviewPending)) {
+            throw new ResourceNotFoundException("Bài viết không tồn tại với ID: " + id);
+        }
+        if ("PRIVATE".equalsIgnoreCase(post.getVisibility()) && !isOwner) {
+            throw new ResourceNotFoundException("Bài viết không tồn tại với ID: " + id);
+        }
         return mapToDto(post, currentUser);
     }
 
@@ -278,7 +293,10 @@ public class PostService {
         AiContentModerationService.ModerationResult aiResult =
                 aiContentModerationService.moderate(title, textToScan, request.getLocationTag(), request.getCategory(), hasItinerary, isSharedPost);
 
-        String initialStatus = aiResult.isApproved() ? "ACTIVE" : "PENDING_REVIEW";
+        boolean isAdmin = author.getRoles() != null && author.getRoles().stream()
+                .anyMatch(role -> "ROLE_ADMIN".equalsIgnoreCase(role.getName()));
+        boolean requiresManualReview = !isAdmin || !aiResult.isApproved();
+        String initialStatus = requiresManualReview ? "PENDING_REVIEW" : "ACTIVE";
         String postCategory = aiResult.isApproved()
                 ? (request.getCategory() != null && !request.getCategory().isBlank() ? request.getCategory() : (sharedOriginalPost != null && sharedOriginalPost.getCategory() != null ? sharedOriginalPost.getCategory() : "Chia sẻ hành trình"))
                 : aiResult.getCategory();
@@ -318,11 +336,8 @@ public class PostService {
         log.info("Community post saved successfully with ID: {}, Status: {}, AI Score: {}", saved.getId(), saved.getStatus(), saved.getAiSafetyScore());
 
         // Audit log & Notifications
-        String ip = activityLogService.extractClientIp(httpRequest);
-        String ua = httpRequest != null && httpRequest.getHeader("User-Agent") != null ? httpRequest.getHeader("User-Agent") : "Web Client";
-
-        if (aiResult.isApproved()) {
-            activityLogService.recordLog(author, "CREATE_POST", "Đăng bài viết mới lên Cộng đồng (AI duyệt tự động): '" + saved.getTitle() + "'", ip, ua);
+        if (!requiresManualReview) {
+            activityLogService.recordLog(author, "CREATE_POST", "Quản trị viên đăng bài viết: '" + saved.getTitle() + "'", httpRequest);
 
             // Send success notification to author
             try {
@@ -366,51 +381,49 @@ public class PostService {
             // Send mention notifications to followed users tagged in post content
             checkAndNotifyTaggedFollowedUsers(saved.getContent(), author, saved, "POST");
         } else {
-            activityLogService.recordLog(author, "AI_FLAG_POST", "AI gắn cờ bài viết vi phạm, chuyển hàng đợi Admin duyệt: '" + saved.getTitle() + "'", ip, ua);
+            activityLogService.recordLog(author,
+                    aiResult.isApproved() ? "POST_PENDING_REVIEW" : "AI_FLAG_POST",
+                    (aiResult.isApproved() ? "Bài viết mới chờ duyệt thủ công: '" : "AI gắn cờ bài viết, chuyển hàng đợi duyệt: '") + saved.getTitle() + "'",
+                    httpRequest);
 
-            // Save Report for Admin Escalation
-            try {
-                com.wayfare.entity.Report report = com.wayfare.entity.Report.builder()
-                        .targetType("POST")
-                        .targetId(saved.getId())
-                        .targetTitle(saved.getTitle())
-                        .reporter(author)
-                        .category(aiResult.getCategory() != null ? aiResult.getCategory() : "Nguy cơ an toàn & Pháp luật")
-                        .reason(aiResult.getFlagReason())
-                        .aiAnalysisSnippet("WanderAI Shield: Điểm an toàn " + aiResult.getSafetyScore() + "/100. Các vi phạm: " + String.join("; ", aiResult.getFlaggedViolations()))
-                        .status("PENDING")
-                        .build();
-                reportRepository.save(report);
-            } catch (Exception e) {
-                log.warn("Failed to save automated post report: {}", e.getMessage());
+            if (!aiResult.isApproved()) {
+                try {
+                    com.wayfare.entity.Report report = com.wayfare.entity.Report.builder()
+                            .targetType("POST")
+                            .targetId(saved.getId())
+                            .targetTitle(saved.getTitle())
+                            .reporter(author)
+                            .category(aiResult.getCategory() != null ? aiResult.getCategory() : "Nguy cơ an toàn & Pháp luật")
+                            .reason(aiResult.getFlagReason())
+                            .aiAnalysisSnippet("WanderAI Shield: Điểm an toàn " + aiResult.getSafetyScore() + "/100. Các vi phạm: " + String.join("; ", aiResult.getFlaggedViolations()))
+                            .status("PENDING")
+                            .build();
+                    reportRepository.save(report);
+                } catch (Exception e) {
+                    log.warn("Failed to save automated post report: {}", e.getMessage());
+                }
             }
 
-            // Send Pending Moderation notification to author
             try {
-                String briefReason = aiResult.getFlagReason() != null && aiResult.getFlagReason().length() > 100
-                        ? aiResult.getFlagReason().substring(0, 97) + "..."
-                        : aiResult.getFlagReason();
-
                 notificationService.sendNotification(
                         author,
                         null,
                         "SYSTEM",
-                        "Bài viết '" + saved.getTitle() + "' đang ở trạng thái CHỜ DUYỆT THỦ CÔNG bởi Quản trị viên (Lý do: " + briefReason + "). Bài viết sẽ được xuất bản sau khi Admin phê duyệt.",
-                        "/community"
+                        "Bài viết '" + saved.getTitle() + "' đã được nhận và đang chờ Quản trị viên phê duyệt.",
+                        "/community?postId=" + saved.getId()
                 );
             } catch (Exception e) {
-                log.warn("Failed to send pending moderation notification: {}", e.getMessage());
+                log.warn("Failed to notify post author about moderation status: {}", e.getMessage());
             }
 
-            // Send notification to Admin (Actor is null for System Alerts)
             try {
                 notificationService.notifyAdmins(
-                        "SYSTEM",
-                        "Cần duyệt bài viết mới từ " + author.getFullName() + ": '" + saved.getTitle() + "' (Điểm AI: " + aiResult.getSafetyScore() + "/100).",
+                        "POST_MODERATION",
+                        "Bài viết mới từ " + author.getFullName() + ": '" + saved.getTitle() + "' (#" + saved.getId() + ") đang chờ duyệt.",
                         "/admin/reports"
                 );
             } catch (Exception e) {
-                log.warn("Failed to send admin alert notification: {}", e.getMessage());
+                log.warn("Failed to notify admins about pending post {}: {}", saved.getId(), e.getMessage());
             }
         }
 
@@ -560,7 +573,8 @@ public class PostService {
                 .orElseThrow(() -> new ResourceNotFoundException("Bài viết không tồn tại với ID: " + postId));
 
         User currentUser = requireUser(currentUserEmail);
-        boolean isAdmin = currentUser.getRoles() != null && currentUser.getRoles().stream().anyMatch(r -> r.getName().contains("ADMIN"));
+        boolean isAdmin = currentUser.getRoles() != null && currentUser.getRoles().stream()
+                .anyMatch(role -> "ROLE_ADMIN".equalsIgnoreCase(role.getName()));
 
         if (!post.getAuthor().getId().equals(currentUser.getId()) && !isAdmin) {
             throw new RuntimeException("Bạn không có quyền bật/tắt bình luận cho bài viết này!");
@@ -776,21 +790,15 @@ public class PostService {
         // Record Audit Log for Moderation Audit Trail
         try {
             jakarta.servlet.http.HttpServletRequest currentReq = null;
-            try {
-                org.springframework.web.context.request.RequestAttributes attrs = org.springframework.web.context.request.RequestContextHolder.getRequestAttributes();
-                if (attrs instanceof org.springframework.web.context.request.ServletRequestAttributes) {
-                    currentReq = ((org.springframework.web.context.request.ServletRequestAttributes) attrs).getRequest();
-                }
-            } catch (Exception ignored) {}
-            String reportIp = activityLogService.extractClientIp(currentReq);
-            String reportUa = (currentReq != null && currentReq.getHeader("User-Agent") != null) ? currentReq.getHeader("User-Agent") : "Wayfare Community Client";
-
+            org.springframework.web.context.request.RequestAttributes attrs = org.springframework.web.context.request.RequestContextHolder.getRequestAttributes();
+            if (attrs instanceof org.springframework.web.context.request.ServletRequestAttributes) {
+                currentReq = ((org.springframework.web.context.request.ServletRequestAttributes) attrs).getRequest();
+            }
             activityLogService.recordLog(
                     reporter,
                     "USER_REPORT_POST",
                     "Thành viên " + reporter.getFullName() + " báo cáo bài viết #" + postId + " ('" + post.getTitle() + "') vi phạm [" + reportCategory + "]: " + fullReason,
-                    reportIp,
-                    reportUa
+                    currentReq
             );
         } catch (Exception logEx) {
             log.warn("Failed to record audit log for reportPost {}: {}", postId, logEx.getMessage());
@@ -910,7 +918,8 @@ public class PostService {
                 .orElseThrow(() -> new ResourceNotFoundException("Bài viết không tồn tại với ID: " + postId));
 
         User currentUser = requireUser(currentUserEmail);
-        boolean isAdmin = currentUser.getRoles() != null && currentUser.getRoles().stream().anyMatch(r -> r.getName().contains("ADMIN"));
+        boolean isAdmin = currentUser.getRoles() != null && currentUser.getRoles().stream()
+                .anyMatch(role -> "ROLE_ADMIN".equalsIgnoreCase(role.getName()));
 
         if (!post.getAuthor().getId().equals(currentUser.getId()) && !isAdmin) {
             throw new RuntimeException("Bạn không có quyền chỉnh sửa bài viết của người khác!");
@@ -925,7 +934,8 @@ public class PostService {
         AiContentModerationService.ModerationResult aiResult =
                 aiContentModerationService.moderate(title, request.getContent(), request.getLocationTag(), request.getCategory(), post.getItinerary() != null);
 
-        String status = aiResult.isApproved() ? "ACTIVE" : "PENDING_REVIEW";
+        boolean requiresManualReview = !isAdmin || !aiResult.isApproved();
+        String status = requiresManualReview ? "PENDING_REVIEW" : "ACTIVE";
         String postCategory = aiResult.isApproved()
                 ? (request.getCategory() != null && !request.getCategory().isBlank() ? request.getCategory() : post.getCategory())
                 : aiResult.getCategory();
@@ -971,22 +981,27 @@ public class PostService {
         Post saved = postRepository.save(post);
 
         // Audit log
-        String ip = activityLogService.extractClientIp(httpRequest);
-        String ua = httpRequest != null && httpRequest.getHeader("User-Agent") != null ? httpRequest.getHeader("User-Agent") : "Web Client";
-        activityLogService.recordLog(currentUser, "UPDATE_POST", "Chỉnh sửa bài viết ID #" + saved.getId() + ": '" + saved.getTitle() + "' (Trạng thái: " + status + ")", ip, ua);
+        activityLogService.recordLog(currentUser, "UPDATE_POST",
+                "Chỉnh sửa bài viết ID #" + saved.getId() + ": '" + saved.getTitle() + "' (Trạng thái: " + status + ")", httpRequest);
 
-        // Send notifications if re-flagged
-        if (!aiResult.isApproved()) {
+        if (requiresManualReview) {
             try {
                 notificationService.sendNotification(
                         post.getAuthor(),
                         null,
                         "SYSTEM",
-                        "Bài viết '" + saved.getTitle() + "' sau khi chỉnh sửa đã chuyển sang CHỜ DUYỆT THỦ CÔNG do AI phát hiện cảnh báo: " + aiResult.getFlagReason(),
-                        "/community"
+                        "Bài viết '" + saved.getTitle() + "' sau khi chỉnh sửa đang chờ Quản trị viên phê duyệt.",
+                        "/community?postId=" + saved.getId()
                 );
             } catch (Exception e) {
                 log.warn("Failed to send re-moderation notice: {}", e.getMessage());
+            }
+            try {
+                notificationService.notifyAdmins("POST_MODERATION",
+                        "Bài viết đã chỉnh sửa từ " + currentUser.getFullName() + ": '" + saved.getTitle() + "' (#" + saved.getId() + ") đang chờ duyệt.",
+                        "/admin/reports");
+            } catch (Exception e) {
+                log.warn("Failed to notify admins about edited post {}: {}", saved.getId(), e.getMessage());
             }
         }
 

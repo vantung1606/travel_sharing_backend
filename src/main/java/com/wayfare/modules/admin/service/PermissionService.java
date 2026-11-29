@@ -79,6 +79,7 @@ public class PermissionService {
             new PermissionSpec("REPORTS_DISMISS", "Bác bỏ tố cáo", "REPORTS", "DISMISS", "Bác bỏ tố cáo không hợp lệ hoặc sai sự thật", 32),
             // POSTS
             new PermissionSpec("POSTS_VIEW", "Xem bài viết cộng đồng", "POSTS", "VIEW", "Xem danh sách bài viết người dùng", 40),
+            new PermissionSpec("POSTS_APPROVE", "Duyệt bài viết mới", "POSTS", "APPROVE", "Phê duyệt bài viết đang chờ kiểm duyệt", 44),
             new PermissionSpec("POSTS_HIDE", "Ẩn bài viết vi phạm", "POSTS", "HIDE", "Ẩn bài viết khỏi newfeed cộng đồng", 41),
             new PermissionSpec("POSTS_RESTORE", "Khôi phục bài viết", "POSTS", "RESTORE", "Hiện lại bài viết đã bị ẩn", 42),
             new PermissionSpec("POSTS_DELETE", "Xóa bài viết", "POSTS", "DELETE", "Xóa bài viết", 43),
@@ -87,6 +88,10 @@ public class PermissionService {
             new PermissionSpec("USERS_LOCK", "Khóa tài khoản", "USERS", "LOCK", "Tạm khóa hoặc khóa vĩnh viễn tài khoản người dùng", 51),
             new PermissionSpec("USERS_UNLOCK", "Mở khóa tài khoản", "USERS", "UNLOCK", "Mở khóa tài khoản đã bị khóa", 52),
             new PermissionSpec("USERS_ASSIGN_ROLE", "Gán vai trò người dùng", "USERS", "ASSIGN_ROLE", "Phân quyền vai trò người dùng / moderator", 53),
+            // ITINERARIES
+            new PermissionSpec("ITINERARIES_VIEW", "Xem lịch trình cộng đồng", "ITINERARIES", "VIEW", "Tra cứu lịch trình công khai và bản ghi cần kiểm duyệt", 55),
+            new PermissionSpec("ITINERARIES_UPDATE", "Cập nhật trạng thái lịch trình", "ITINERARIES", "UPDATE", "Ẩn hoặc khôi phục lịch trình cộng đồng", 56),
+            new PermissionSpec("ITINERARIES_DELETE", "Xóa lịch trình vi phạm", "ITINERARIES", "DELETE", "Xóa lịch trình cộng đồng vi phạm", 57),
             // MODERATORS
             new PermissionSpec("MODERATORS_VIEW", "Xem danh sách người giám sát", "MODERATORS", "VIEW", "Xem danh sách tài khoản moderator và quyền hạn", 60),
             new PermissionSpec("MODERATORS_MANAGE_PERMISSIONS", "Phân quyền người giám sát", "MODERATORS", "MANAGE_PERMISSIONS", "Cấp hoặc từ chối quyền chi tiết cho moderator", 61),
@@ -140,7 +145,7 @@ public class PermissionService {
             "PLACES_VIEW", "PLACES_APPROVE", "PLACES_REJECT",
             "REVIEWS_VIEW", "REVIEWS_HIDE", "REVIEWS_RESTORE",
             "REPORTS_VIEW", "REPORTS_RESOLVE", "REPORTS_DISMISS",
-            "POSTS_VIEW", "POSTS_HIDE", "POSTS_RESTORE"
+            "POSTS_VIEW", "POSTS_APPROVE", "POSTS_HIDE", "POSTS_RESTORE"
         );
 
         for (String code : defaultModCodes) {
