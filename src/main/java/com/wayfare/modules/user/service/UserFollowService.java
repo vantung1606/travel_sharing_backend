@@ -256,7 +256,7 @@ public class UserFollowService {
                 .handle(targetUser.getHandle() != null ? targetUser.getHandle() : "@" + targetUser.getEmail().split("@")[0])
                 .email(targetUser.getEmail())
                 .avatarUrl(targetUser.getAvatarUrl() != null ? targetUser.getAvatarUrl() : "https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=300&q=80")
-                .coverImageUrl(defaultCover)
+                .coverImageUrl(targetUser.getCoverImageUrl() != null && !targetUser.getCoverImageUrl().isBlank() ? targetUser.getCoverImageUrl() : defaultCover)
                 .location(targetUser.getAddress() != null && !targetUser.getAddress().isBlank() ? targetUser.getAddress() : "Việt Nam")
                 .address(targetUser.getAddress() != null ? targetUser.getAddress() : "")
                 .phoneNumber(targetUser.getPhoneNumber() != null ? targetUser.getPhoneNumber() : "")
@@ -305,6 +305,9 @@ public class UserFollowService {
         }
         if (request.getAvatarUrl() != null && !request.getAvatarUrl().trim().isEmpty()) {
             targetUser.setAvatarUrl(request.getAvatarUrl().trim());
+        }
+        if (request.getCoverImageUrl() != null && !request.getCoverImageUrl().trim().isEmpty()) {
+            targetUser.setCoverImageUrl(request.getCoverImageUrl().trim());
         }
         if (request.getPhoneNumber() != null) {
             targetUser.setPhoneNumber(request.getPhoneNumber().trim());

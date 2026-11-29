@@ -102,6 +102,7 @@ public class NotificationController {
         return ResponseEntity.ok(Map.of("message", "Đã xóa thông báo thành công"));
     }
 
+    @PreAuthorize("hasRole('ADMIN')")
     @PostMapping("/test")
     public ResponseEntity<NotificationDto> createTestNotification(
             @RequestBody NotificationDto request,

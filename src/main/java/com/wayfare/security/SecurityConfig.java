@@ -47,9 +47,9 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                 // Public root, healthcheck, actuator, error and static resources
                 .requestMatchers("/", "/health", "/api/health", "/actuator/**", "/error", "/favicon.ico").permitAll()
-                // Public auth, static files, websockets, realtime sse streams and ai proxy
+                // Public auth, static files, websockets and realtime sse streams
                 .requestMatchers("/api/auth/**", "/api/public/**").permitAll()
-                .requestMatchers("/ws/**", "/uploads/**", "/api/realtime/**", "/api/ai/**", "/api/upload/**").permitAll()
+                .requestMatchers("/ws/**", "/uploads/**", "/api/realtime/**").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/home/**").permitAll()
                 // Public read-only endpoints for visitors
                 .requestMatchers(HttpMethod.GET, "/api/places/**").permitAll()

@@ -14,6 +14,7 @@ public class UpdateProfileRequest {
     private String handle;
     private String bio;
     private String avatarUrl;
+    private String coverImageUrl;
     private String phoneNumber;
     private String address;
     private String travelStyle;

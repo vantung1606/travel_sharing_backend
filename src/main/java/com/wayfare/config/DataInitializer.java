@@ -132,19 +132,17 @@ public class DataInitializer implements CommandLineRunner {
                 });
 
         // Ensure Admin User: admin@gmail.com
-        String targetAdminPassword = System.getenv("ADMIN_PASSWORD");
-        if (targetAdminPassword == null || targetAdminPassword.isBlank()) {
-            targetAdminPassword = "admin123";
-        }
-        final String finalAdminPassword = targetAdminPassword;
+        String envAdminPassword = System.getenv("ADMIN_PASSWORD");
+        boolean hasExplicitAdminPassword = envAdminPassword != null && !envAdminPassword.isBlank();
+        final String finalAdminPassword = hasExplicitAdminPassword ? envAdminPassword : "admin123";
 
         User adminUser = userRepository.findByEmail("admin@gmail.com")
                 .map(existingAdmin -> {
                     boolean needSave = false;
-                    if (!passwordEncoder.matches(finalAdminPassword, existingAdmin.getPassword())) {
+                    if (hasExplicitAdminPassword && !passwordEncoder.matches(finalAdminPassword, existingAdmin.getPassword())) {
                         existingAdmin.setPassword(passwordEncoder.encode(finalAdminPassword));
                         needSave = true;
-                        log.info(">>> SUCCESS: Synchronized Admin password for admin@gmail.com");
+                        log.info(">>> SUCCESS: Synchronized Admin password for admin@gmail.com from environment");
                     }
                     if (existingAdmin.getStatus() == null || !"ACTIVE".equals(existingAdmin.getStatus())) {
                         existingAdmin.setStatus("ACTIVE");
@@ -185,7 +183,7 @@ public class DataInitializer implements CommandLineRunner {
                             .tier("diamond")
                             .roles(Set.of(adminRole, userRole))
                             .build();
-                    log.info(">>> SUCCESS: Created Sample Admin Account -> Email: admin@gmail.com | Password: {}", finalAdminPassword);
+                    log.info(">>> SUCCESS: Created Sample Admin Account -> Email: admin@gmail.com");
                     return userRepository.save(user);
                 });
 
