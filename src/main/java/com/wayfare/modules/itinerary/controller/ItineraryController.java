@@ -220,9 +220,11 @@ public class ItineraryController {
     }
 
     @GetMapping("/{id}/budget-summary")
-    public ResponseEntity<ApiResponse<BudgetSummaryDto>> getBudgetSummary(@PathVariable Long id) {
+    public ResponseEntity<ApiResponse<BudgetSummaryDto>> getBudgetSummary(
+            @PathVariable Long id,
+            Authentication authentication) {
         log.info("REST request to get budget summary for itinerary id: {}", id);
-        BudgetSummaryDto summary = itineraryService.getBudgetSummary(id);
+        BudgetSummaryDto summary = itineraryService.getBudgetSummary(id, extractViewerEmail(authentication));
         return ResponseEntity.ok(ApiResponse.success("Lấy tổng hợp ngân sách thành công", summary));
     }
 

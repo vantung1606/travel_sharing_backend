@@ -144,6 +144,8 @@ public class ItineraryService {
         Itinerary itinerary = itineraryRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Itinerary not found with id: " + id));
 
+        requireCanViewPrivateItinerary(itinerary, email);
+
         ItineraryDto dto = mapToSummaryDto(itinerary);
 
         // Fetch details
@@ -602,6 +604,14 @@ public class ItineraryService {
                 .build();
     }
 
+    @Transactional(readOnly = true)
+    public BudgetSummaryDto getBudgetSummary(Long itineraryId, String viewerEmail) {
+        Itinerary itinerary = itineraryRepository.findById(itineraryId)
+                .orElseThrow(() -> new ResourceNotFoundException("Itinerary not found with id: " + itineraryId));
+        requireCanViewPrivateItinerary(itinerary, viewerEmail);
+        return getBudgetSummary(itineraryId);
+    }
+
     // --- Private Mappers & Helpers ---
 
     private ItineraryDto mapToSummaryDto(Itinerary i) {
@@ -702,6 +712,7 @@ public class ItineraryService {
                 .orElseThrow(() -> new ResourceNotFoundException("Itinerary not found with id: " + sourceId));
 
         User requester = getUserByEmail(requesterEmail);
+        requireCanViewPrivateItinerary(source, requesterEmail);
 
         // Chặn chính chủ tự sao chép lịch trình của chính mình
         if (source.getCreator() != null && source.getCreator().getId().equals(requester.getId())) {
@@ -938,6 +949,22 @@ public class ItineraryService {
                 && email.equalsIgnoreCase(authentication.getName())
                 && authentication.getAuthorities().stream()
                 .anyMatch(authority -> permission.equals(authority.getAuthority()));
+    }
+
+    private void requireCanViewPrivateItinerary(Itinerary itinerary, String email) {
+        if (Boolean.TRUE.equals(itinerary.getIsPublic())) return;
+        User viewer = (email == null || email.isBlank())
+                ? null
+                : userRepository.findByEmail(email.trim()).orElse(null);
+        boolean isOwner = viewer != null && itinerary.getCreator() != null
+                && itinerary.getCreator().getId().equals(viewer.getId());
+        boolean isAdmin = viewer != null && viewer.getRoles() != null && viewer.getRoles().stream()
+                .anyMatch(role -> "ROLE_ADMIN".equalsIgnoreCase(role.getName()));
+        boolean isMember = viewer != null
+                && itineraryMemberRepository.existsByItineraryIdAndUserId(itinerary.getId(), viewer.getId());
+        if (!isOwner && !isAdmin && !isMember) {
+            throw new ResourceNotFoundException("Itinerary not found with id: " + itinerary.getId());
+        }
     }
 
     private void requireCanEditItineraryDetails(Itinerary itinerary, String email) {
