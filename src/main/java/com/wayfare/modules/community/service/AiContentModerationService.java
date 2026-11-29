@@ -28,7 +28,7 @@ public class AiContentModerationService {
     private final AtomicLong circuitTripTime = new AtomicLong(0);
     private static final int MAX_CONSECUTIVE_FAILURES = 3;
     private static final long CIRCUIT_RESET_TIMEOUT_MS = 60_000; // 60s cooldown
-    private static final long GEMINI_TIMEOUT_MS = 6000; // 6s timeout (gemini-3.5-flash-lite typically takes ~1.1-1.5s)
+    private static final long GEMINI_TIMEOUT_MS = 9000; // 9s timeout for Gemini Flash Lite
 
     public AiContentModerationService(@Autowired(required = false) AiService aiService) {
         this.aiService = aiService;
@@ -97,7 +97,7 @@ public class AiContentModerationService {
             "nợ tiền", "no tien", "thiếu nợ", "thieu no", "mắc nợ", "mac no", "đầu gấu đòi", "tạt sơn", "cắt tai",
             "ném mắm tôm", "nem mam tom", "tới nhà", "toi nha", "đến nhà", "den nha", "sang nhà", "sang nha",
             "quỵt tiền", "quyt tien", "bùng tiền", "bung tien", "bán nợ", "ban no", "vay nóng", "vay nong",
-            "cho vay lãi", "nợ 45 triệu", "100 triệu", "triệu", "trieu"
+            "cho vay lãi", "nợ 45 triệu", "nợ 100 triệu"
     );
 
     // Mẫu trêu đùa đời sống vô hại (20k ăn sáng, trà sữa, cafe, ...)
@@ -215,7 +215,7 @@ public class AiContentModerationService {
             );
 
             AiGenerateRequest request = AiGenerateRequest.builder()
-                    .model("gemini-3.5-flash-lite")
+                    .model("gemini-2.5-flash-lite")
                     .systemPrompt(GEMINI_MODERATION_SKILL)
                     .prompt(userPrompt)
                     .temperature(0.1)
