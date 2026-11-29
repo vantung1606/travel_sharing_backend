@@ -189,16 +189,17 @@ public class PlaceService {
             aiModerationStatus = "APPROVED_BY_ADMIN";
             aiModerationNote = "Được khởi tạo trực tiếp bởi Quản trị viên";
         } else {
-            // Thẩm định bằng AI WanderAI:
-            // 1. Kiểm tra trùng lặp địa chỉ cụ thể & tên địa điểm trên toàn bộ CSDL.
-            // 2. Kiểm tra tính có thật của địa điểm và địa chỉ.
-            // 3. Nếu AI duyệt đạt -> công khai ngay (ACTIVE). Nếu AI từ chối/nghi vấn -> chuyển Admin kiểm duyệt (PENDING_APPROVAL).
+            // Thẩm định sơ bộ bằng AI WanderAI (kiểm tra trùng lặp, địa chỉ, tính xác thực)
+            // và luôn chuyển về Quản trị viên phê duyệt (PENDING_APPROVAL) trước khi lên bản đồ.
             AiPlaceModerationService.PlaceModerationResult aiResult = aiPlaceModerationService.moderatePlace(request);
-            boolean aiApproved = aiResult.isApproved();
-            initialStatus = aiApproved ? "ACTIVE" : "PENDING_APPROVAL";
+            initialStatus = "PENDING_APPROVAL";
             isVerifiedHost = false;
             aiModerationStatus = aiResult.getModerationStatus();
-            aiModerationNote = aiResult.getNote();
+            if (aiResult.isApproved()) {
+                aiModerationNote = "AI sơ duyệt đạt; đang chờ Quản trị viên phê duyệt. " + aiResult.getNote();
+            } else {
+                aiModerationNote = aiResult.getNote();
+            }
         }
 
         // Tự động tìm tọa độ GPS từ địa chỉ nếu chưa có tọa độ
