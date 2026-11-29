@@ -118,9 +118,14 @@ public class ItineraryService {
             list = itineraryRepository.findAllWithCreator();
             if (!isAdminViewer && viewer != null) {
                 Long viewerId = viewer.getId();
+                Set<Long> memberItineraryIds = itineraryMemberRepository.findByUserId(viewerId).stream()
+                        .map(member -> member.getItinerary() != null ? member.getItinerary().getId() : null)
+                        .filter(Objects::nonNull)
+                        .collect(Collectors.toSet());
                 list = list.stream()
                         .filter(itinerary -> Boolean.TRUE.equals(itinerary.getIsPublic())
-                                || (itinerary.getCreator() != null && viewerId.equals(itinerary.getCreator().getId())))
+                                || (itinerary.getCreator() != null && viewerId.equals(itinerary.getCreator().getId()))
+                                || memberItineraryIds.contains(itinerary.getId()))
                         .collect(Collectors.toList());
             }
         } else if (viewerEmail != null && !viewerEmail.isBlank()) {
@@ -269,6 +274,7 @@ public class ItineraryService {
             throw new org.springframework.security.access.AccessDeniedException("Bạn không có quyền chỉnh sửa lịch trình này!");
         }
 
+        boolean moderationOnly = !isOwner && !isAdmin;
         if (isOwner || isAdmin) {
             if (request.getTitle() != null && !request.getTitle().isBlank()) itinerary.setTitle(request.getTitle().trim());
             if (request.getDestination() != null && !request.getDestination().isBlank()) itinerary.setDestination(request.getDestination().trim());
@@ -278,9 +284,17 @@ public class ItineraryService {
             if (request.getCoverImageUrl() != null) itinerary.setCoverImageUrl(request.getCoverImageUrl());
             if (request.getGroupType() != null) itinerary.setGroupType(request.getGroupType());
             if (request.getTravelStyle() != null) itinerary.setTravelStyle(request.getTravelStyle());
+            if (request.getStatus() != null) itinerary.setStatus(request.getStatus());
+            if (request.getIsPublic() != null) itinerary.setIsPublic(request.getIsPublic());
+        } else {
+            requireCanViewPrivateItinerary(itinerary, email);
+            if (!Boolean.TRUE.equals(itinerary.getIsPublic()) || !Boolean.FALSE.equals(request.getIsPublic())) {
+                throw new org.springframework.security.access.AccessDeniedException(
+                        "Người giám sát chỉ có thể ẩn lịch trình đang công khai."
+                );
+            }
+            itinerary.setIsPublic(false);
         }
-        if (request.getStatus() != null) itinerary.setStatus(request.getStatus());
-        if (request.getIsPublic() != null) itinerary.setIsPublic(request.getIsPublic());
 
         Itinerary saved = itineraryRepository.save(itinerary);
         try {
@@ -294,7 +308,7 @@ public class ItineraryService {
             log.warn("Non-critical error logging itinerary update: {}", e.getMessage());
         }
         log.info("Successfully updated itinerary id: {}", saved.getId());
-        return getItineraryById(saved.getId(), email);
+        return moderationOnly ? mapToSummaryDto(saved) : getItineraryById(saved.getId(), email);
     }
 
     @Transactional
@@ -318,7 +332,18 @@ public class ItineraryService {
             throw new org.springframework.security.access.AccessDeniedException("Bạn không có quyền thay đổi trạng thái công khai của lịch trình này!");
         }
 
-        if (isPublic != null) {
+        boolean moderationOnly = !isOwner && !isAdmin;
+        if (moderationOnly) {
+            requireCanViewPrivateItinerary(itinerary, email);
+            boolean asksToPublish = Boolean.TRUE.equals(isPublic)
+                    || (isPublic == null && !Boolean.TRUE.equals(itinerary.getIsPublic()));
+            if (!Boolean.TRUE.equals(itinerary.getIsPublic()) || asksToPublish) {
+                throw new org.springframework.security.access.AccessDeniedException(
+                        "Người giám sát chỉ có thể ẩn lịch trình đang công khai; Admin có thể khôi phục lịch trình."
+                );
+            }
+            itinerary.setIsPublic(false);
+        } else if (isPublic != null) {
             itinerary.setIsPublic(isPublic);
         } else {
             itinerary.setIsPublic(!Boolean.TRUE.equals(itinerary.getIsPublic()));
@@ -336,7 +361,7 @@ public class ItineraryService {
             log.warn("Non-critical activity log error: {}", ex.getMessage());
         }
 
-        return getItineraryById(saved.getId(), email);
+        return moderationOnly ? mapToSummaryDto(saved) : getItineraryById(saved.getId(), email);
     }
 
     @Transactional
@@ -350,6 +375,11 @@ public class ItineraryService {
                 .anyMatch(role -> "ROLE_ADMIN".equalsIgnoreCase(role.getName()));
         if (!isOwner && !isAdmin && !hasAuthorityFor(email, "ITINERARIES_DELETE")) {
             throw new org.springframework.security.access.AccessDeniedException("Bạn không có quyền xóa lịch trình này.");
+        }
+        if (!isOwner && !isAdmin && !Boolean.TRUE.equals(itinerary.getIsPublic())) {
+            throw new org.springframework.security.access.AccessDeniedException(
+                    "Người giám sát chỉ có thể xóa lịch trình đang công khai."
+            );
         }
 
         // Unlink any community posts referencing this itinerary so FK doesn't fail

@@ -61,7 +61,7 @@ public interface PostRepository extends JpaRepository<Post, Long> {
 
     @Query("SELECT TRIM(p.locationTag), COUNT(p), MAX(p.images) " +
            "FROM Post p " +
-           "WHERE p.status = 'ACTIVE' AND p.visibility = 'PUBLIC' " +
+           "WHERE p.status = 'ACTIVE' AND p.visibility = 'PUBLIC' AND p.sharedPost IS NULL " +
            "AND p.locationTag IS NOT NULL AND TRIM(p.locationTag) <> '' " +
            "AND LOWER(TRIM(p.locationTag)) <> 'việt nam' " +
            "GROUP BY TRIM(p.locationTag) " +

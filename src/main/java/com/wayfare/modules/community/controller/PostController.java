@@ -220,9 +220,11 @@ public class PostController {
     }
 
     @GetMapping("/{id}/comments")
-    public ResponseEntity<ApiResponse<List<CommentDto>>> getComments(@PathVariable Long id) {
+    public ResponseEntity<ApiResponse<List<CommentDto>>> getComments(
+            @PathVariable Long id,
+            Authentication authentication) {
         log.info("REST request to get comments for post {}", id);
-        List<CommentDto> comments = postService.getPostComments(id);
+        List<CommentDto> comments = postService.getPostComments(id, extractViewerEmail(authentication));
         return ResponseEntity.ok(ApiResponse.success("Lấy bình luận thành công", comments));
     }
 

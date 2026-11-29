@@ -90,7 +90,7 @@ public class PermissionService {
             new PermissionSpec("USERS_ASSIGN_ROLE", "Gán vai trò người dùng", "USERS", "ASSIGN_ROLE", "Phân quyền vai trò người dùng / moderator", 53),
             // ITINERARIES
             new PermissionSpec("ITINERARIES_VIEW", "Xem lịch trình cộng đồng", "ITINERARIES", "VIEW", "Tra cứu lịch trình công khai và bản ghi cần kiểm duyệt", 55),
-            new PermissionSpec("ITINERARIES_UPDATE", "Cập nhật trạng thái lịch trình", "ITINERARIES", "UPDATE", "Ẩn hoặc khôi phục lịch trình cộng đồng", 56),
+            new PermissionSpec("ITINERARIES_UPDATE", "Ẩn lịch trình công khai", "ITINERARIES", "UPDATE", "Ẩn lịch trình công khai khỏi cộng đồng; Admin chịu trách nhiệm khôi phục", 56),
             new PermissionSpec("ITINERARIES_DELETE", "Xóa lịch trình vi phạm", "ITINERARIES", "DELETE", "Xóa lịch trình cộng đồng vi phạm", 57),
             // MODERATORS
             new PermissionSpec("MODERATORS_VIEW", "Xem danh sách người giám sát", "MODERATORS", "VIEW", "Xem danh sách tài khoản moderator và quyền hạn", 60),

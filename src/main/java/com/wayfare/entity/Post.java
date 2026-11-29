@@ -53,7 +53,7 @@ public class Post {
 
     @Builder.Default
     @Column(name = "visibility", length = 20, nullable = false)
-    private String visibility = "PUBLIC"; // PUBLIC, PRIVATE
+    private String visibility = "PUBLIC"; // PUBLIC, FRIENDS, PRIVATE
 
     @Builder.Default
     @Column(name = "like_count")

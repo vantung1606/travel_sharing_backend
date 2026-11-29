@@ -185,14 +185,18 @@ public class UserFollowService {
         long followingCount = userFollowRepository.countByFollowerId(targetUser.getId());
 
         // Get Posts
+        final User profileViewer = currentUser;
         List<Post> allUserPosts = postRepository.findByAuthorOrderByCreatedAtDesc(targetUser);
         List<PostDto> postDtos = allUserPosts.stream()
                 .filter(p -> {
                     if (isOwnProfile) {
                         return true; // Owner sees all their posts (ACTIVE, PENDING_REVIEW, PRIVATE, PUBLIC)
                     }
-                    // Others only see ACTIVE and PUBLIC
-                    return "ACTIVE".equals(p.getStatus()) && !"PRIVATE".equalsIgnoreCase(p.getVisibility());
+                    if (!"ACTIVE".equalsIgnoreCase(p.getStatus())) return false;
+                    String visibility = p.getVisibility() != null ? p.getVisibility().trim().toUpperCase() : "PUBLIC";
+                    if ("PUBLIC".equals(visibility)) return true;
+                    return "FRIENDS".equals(visibility) && profileViewer != null
+                            && userFollowRepository.existsByFollowerIdAndFollowingId(profileViewer.getId(), targetUser.getId());
                 })
                 .map(p -> postService.mapToDto(p, isOwnProfile ? targetUser : null))
                 .collect(Collectors.toList());
@@ -200,7 +204,7 @@ public class UserFollowService {
         // Get Itineraries
         List<Itinerary> userItineraries = itineraryRepository.findByCreatorOrderByCreatedAtDesc(targetUser);
         List<ItineraryDto> itinDtos = userItineraries.stream()
-                .filter(i -> isOwnProfile || Boolean.TRUE.equals(i.getIsPublic()) || "ACTIVE".equalsIgnoreCase(i.getStatus()))
+                .filter(i -> isOwnProfile || Boolean.TRUE.equals(i.getIsPublic()))
                 .map(i -> ItineraryDto.builder()
                         .id(i.getId())
                         .creatorId(i.getCreator() != null ? i.getCreator().getId() : null)

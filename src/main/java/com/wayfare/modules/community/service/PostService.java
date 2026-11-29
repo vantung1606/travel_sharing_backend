@@ -37,6 +37,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Collectors;
 import com.wayfare.exception.ResourceNotFoundException;
 
@@ -158,14 +159,9 @@ public class PostService {
             posts = postRepository.findByStatusOrderByCreatedAtDesc("ACTIVE");
         }
 
-        // Filter out PRIVATE posts unless viewed by the author
+        // Apply post audience rules before returning feed content.
         posts = posts.stream()
-                .filter(p -> {
-                    if ("PRIVATE".equalsIgnoreCase(p.getVisibility())) {
-                        return currentUserId != null && p.getAuthor() != null && currentUserId.equals(p.getAuthor().getId());
-                    }
-                    return true;
-                })
+                .filter(p -> canViewPostAudience(p, currentUser))
                 .collect(Collectors.toList());
 
         // If a user is logged in, also show their own PENDING_REVIEW posts with an amber banner
@@ -226,10 +222,37 @@ public class PostService {
                 && !("PENDING_REVIEW".equalsIgnoreCase(post.getStatus()) && canReviewPending)) {
             throw new ResourceNotFoundException("Bài viết không tồn tại với ID: " + id);
         }
-        if ("PRIVATE".equalsIgnoreCase(post.getVisibility()) && !isOwner) {
+        if (!canViewPostAudience(post, currentUser)) {
             throw new ResourceNotFoundException("Bài viết không tồn tại với ID: " + id);
         }
         return mapToDto(post, currentUser);
+    }
+
+    private boolean canViewPostAudience(Post post, User viewer) {
+        String visibility = post.getVisibility() != null ? post.getVisibility().trim().toUpperCase() : "PUBLIC";
+        if ("PUBLIC".equals(visibility)) return true;
+
+        User author = post.getAuthor();
+        if (viewer == null || author == null) return false;
+        if (viewer.getId().equals(author.getId())) return true;
+        if ("FRIENDS".equals(visibility)) {
+            return userFollowRepository.existsByFollowerIdAndFollowingId(viewer.getId(), author.getId());
+        }
+        return false;
+    }
+
+    private void requirePostVisible(Post post, User viewer) {
+        if (!canViewPostContent(post, viewer)) {
+            throw new ResourceNotFoundException("Bài viết không tồn tại hoặc bạn không có quyền xem.");
+        }
+    }
+
+    private boolean canViewPostContent(Post post, User viewer) {
+        boolean isOwner = viewer != null && post.getAuthor() != null
+                && viewer.getId().equals(post.getAuthor().getId());
+        boolean canSeeStatus = "ACTIVE".equalsIgnoreCase(post.getStatus())
+                || ("PENDING_REVIEW".equalsIgnoreCase(post.getStatus()) && isOwner);
+        return canSeeStatus && canViewPostAudience(post, viewer);
     }
 
     @Transactional
@@ -249,13 +272,33 @@ public class PostService {
         }
 
         Post sharedOriginalPost = null;
+        boolean sharesRestrictedPost = false;
         if (request.getSharedPostId() != null) {
             sharedOriginalPost = postRepository.findById(request.getSharedPostId()).orElse(null);
-            if (sharedOriginalPost != null) {
-                // Flatten nested repost: always reference the root original post
-                while (sharedOriginalPost.getSharedPost() != null) {
-                    sharedOriginalPost = sharedOriginalPost.getSharedPost();
+            if (sharedOriginalPost == null) {
+                throw new ResourceNotFoundException("Bài viết gốc không tồn tại.");
+            }
+            Set<Long> visitedShares = new java.util.HashSet<>();
+            Post source = sharedOriginalPost;
+            while (source != null) {
+                if (source.getId() != null && !visitedShares.add(source.getId())) {
+                    throw new IllegalArgumentException("Chuỗi chia sẻ bài viết không hợp lệ.");
                 }
+                requirePostVisible(source, author);
+                String sourceVisibility = source.getVisibility() != null
+                        ? source.getVisibility().trim().toUpperCase() : "PUBLIC";
+                sharesRestrictedPost |= !"PUBLIC".equals(sourceVisibility);
+                if (source.getSharedPost() == null) {
+                    sharedOriginalPost = source;
+                }
+                source = source.getSharedPost();
+            }
+            String shareVisibility = request.getVisibility() != null
+                    ? request.getVisibility().trim().toUpperCase() : "PUBLIC";
+            if (sharesRestrictedPost && !"PRIVATE".equals(shareVisibility)) {
+                throw new org.springframework.security.access.AccessDeniedException(
+                        "Bài viết giới hạn Bạn bè/riêng tư chỉ có thể được chia sẻ lại ở chế độ Chỉ mình tôi."
+                );
             }
         }
 
@@ -438,6 +481,7 @@ public class PostService {
                 .orElseThrow(() -> new ResourceNotFoundException("Bài viết không tồn tại với ID: " + postId));
 
         User user = requireUser(currentUserEmail);
+        requirePostVisible(post, user);
 
         Optional<PostLike> existingLike = postLikeRepository.findByUserIdAndPostId(user.getId(), postId);
         boolean isLiked;
@@ -486,6 +530,9 @@ public class PostService {
         if (currentUserEmail != null && !currentUserEmail.isBlank()) {
             viewer = userRepository.findByEmail(currentUserEmail).orElse(null);
         }
+        Post post = postRepository.findById(postId)
+                .orElseThrow(() -> new ResourceNotFoundException("Bài viết không tồn tại với ID: " + postId));
+        requirePostVisible(post, viewer);
 
         List<PostLike> likes = postLikeRepository.findByPostIdWithUserOrderByCreatedAtDesc(postId);
         final User currentViewer = viewer;
@@ -527,6 +574,7 @@ public class PostService {
                 .orElseThrow(() -> new ResourceNotFoundException("Bài viết không tồn tại với ID: " + postId));
 
         User user = requireUser(currentUserEmail);
+        requirePostVisible(post, user);
 
         Optional<PostBookmark> existingBookmark = postBookmarkRepository.findByUserIdAndPostId(user.getId(), postId);
         boolean isBookmarked;
@@ -551,7 +599,14 @@ public class PostService {
     @Transactional(readOnly = true)
     public List<Long> getBookmarkedPostIds(String currentUserEmail) {
         User user = requireUser(currentUserEmail);
-        return postBookmarkRepository.findBookmarkedPostIdsByUserId(user.getId());
+        return postBookmarkRepository.findByUserIdOrderByCreatedAtDesc(user.getId()).stream()
+                .map(PostBookmark::getPost)
+                .filter(post -> post != null && canViewPostAudience(post, user)
+                        && ("ACTIVE".equalsIgnoreCase(post.getStatus())
+                        || ("PENDING_REVIEW".equalsIgnoreCase(post.getStatus())
+                        && post.getAuthor() != null && user.getId().equals(post.getAuthor().getId()))))
+                .map(Post::getId)
+                .collect(Collectors.toList());
     }
 
     @Transactional(readOnly = true)
@@ -560,7 +615,10 @@ public class PostService {
         List<PostBookmark> bookmarks = postBookmarkRepository.findByUserIdOrderByCreatedAtDesc(user.getId());
         return bookmarks.stream()
                 .map(PostBookmark::getPost)
-                .filter(p -> p != null && !"DELETED".equalsIgnoreCase(p.getStatus()))
+                .filter(p -> p != null && canViewPostAudience(p, user)
+                        && ("ACTIVE".equalsIgnoreCase(p.getStatus())
+                        || ("PENDING_REVIEW".equalsIgnoreCase(p.getStatus())
+                        && p.getAuthor() != null && user.getId().equals(p.getAuthor().getId()))))
                 .map(p -> mapToDto(p, user))
                 .collect(Collectors.toList());
     }
@@ -590,6 +648,14 @@ public class PostService {
 
     @Transactional(readOnly = true)
     public List<CommentDto> getPostComments(Long postId) {
+        return getPostComments(postId, null);
+    }
+
+    @Transactional(readOnly = true)
+    public List<CommentDto> getPostComments(Long postId, String currentUserEmail) {
+        Post post = postRepository.findById(postId)
+                .orElseThrow(() -> new ResourceNotFoundException("Bài viết không tồn tại với ID: " + postId));
+        requirePostVisible(post, resolveViewer(currentUserEmail));
         List<PostComment> allComments = postCommentRepository.findByPostIdOrderByCreatedAtAsc(postId);
         Map<Long, CommentDto> dtoMap = new LinkedHashMap<>();
         List<CommentDto> rootComments = new ArrayList<>();
@@ -634,6 +700,7 @@ public class PostService {
         }
 
         User user = requireUser(currentUserEmail);
+        requirePostVisible(post, user);
 
         PostComment parent = null;
         if (request.getParentId() != null) {
@@ -706,6 +773,7 @@ public class PostService {
         }
 
         User user = requireUser(currentUserEmail);
+        requirePostVisible(comment.getPost(), user);
 
         boolean isCommentAuthor = comment.getAuthor() != null && comment.getAuthor().getId().equals(user.getId());
         boolean isPostAuthor = comment.getPost().getAuthor() != null && comment.getPost().getAuthor().getId().equals(user.getId());
@@ -740,6 +808,7 @@ public class PostService {
                 .orElseThrow(() -> new RuntimeException("Bài viết không tồn tại với ID: " + postId));
 
         User reporter = requireUser(currentUserEmail);
+        requirePostVisible(post, reporter);
 
         String fullReason = request.getReason();
         if (request.getDetails() != null && !request.getDetails().isBlank()) {
@@ -823,6 +892,7 @@ public class PostService {
         }
 
         User user = requireUser(currentUserEmail);
+        requirePostVisible(post, user);
 
         Itinerary original = post.getItinerary();
 
@@ -1081,7 +1151,7 @@ public class PostService {
         boolean isOwner = currentUser != null && p.getAuthor() != null && currentUser.getId().equals(p.getAuthor().getId());
 
         PostDto sharedPostDto = null;
-        if (includeShared && p.getSharedPost() != null) {
+        if (includeShared && p.getSharedPost() != null && canViewPostContent(p.getSharedPost(), currentUser)) {
             sharedPostDto = mapToDtoInternal(p.getSharedPost(), currentUser, false);
         }
 
