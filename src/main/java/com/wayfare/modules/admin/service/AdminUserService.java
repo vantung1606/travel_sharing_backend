@@ -246,6 +246,7 @@ public class AdminUserService {
         long lockedUsers = userRepository.countByStatus("LOCKED");
         long adminCount = userRepository.countByRoleName("ROLE_ADMIN");
         long moderatorCount = userRepository.countByRoleName("ROLE_MODERATOR");
+        long staffCount = userRepository.countDistinctByRoleNames(List.of("ROLE_ADMIN", "ROLE_MODERATOR"));
         // Số liệu THẬT: tài khoản tạo trong hôm nay (trước đây là totalUsers/10 — số ảo)
         long newUsersToday = userRepository.countByCreatedAtAfter(java.time.LocalDate.now().atStartOfDay());
 
@@ -255,6 +256,7 @@ public class AdminUserService {
         metrics.put("lockedUsers", lockedUsers);
         metrics.put("adminCount", adminCount);
         metrics.put("moderatorCount", moderatorCount);
+        metrics.put("staffCount", staffCount);
         metrics.put("newUsersToday", newUsersToday);
         return metrics;
     }

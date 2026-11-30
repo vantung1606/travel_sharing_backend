@@ -29,6 +29,9 @@ public interface UserRepository extends JpaRepository<User, Long> {
     @Query("SELECT COUNT(DISTINCT u) FROM User u JOIN u.roles r WHERE r.name = :roleName")
     long countByRoleName(@Param("roleName") String roleName);
 
+    @Query("SELECT COUNT(DISTINCT u) FROM User u JOIN u.roles r WHERE r.name IN :roleNames")
+    long countDistinctByRoleNames(@Param("roleNames") java.util.Collection<String> roleNames);
+
     @Query("SELECT DISTINCT u FROM User u LEFT JOIN u.roles r WHERE " +
            "(:keyword IS NULL OR :keyword = '' OR " +
            "LOWER(u.fullName) LIKE LOWER(CONCAT('%', :keyword, '%')) OR " +
