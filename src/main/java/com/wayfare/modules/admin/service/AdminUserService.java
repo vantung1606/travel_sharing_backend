@@ -51,7 +51,9 @@ public class AdminUserService {
 
         String normalizedRole = null;
         if (role != null && !role.equalsIgnoreCase("all") && !role.isBlank()) {
-            if (role.toLowerCase().contains("admin")) {
+            if (role.equalsIgnoreCase("staff")) {
+                normalizedRole = "STAFF";
+            } else if (role.toLowerCase().contains("admin")) {
                 normalizedRole = "ROLE_ADMIN";
             } else if (role.toLowerCase().contains("moderator")) {
                 normalizedRole = "ROLE_MODERATOR";

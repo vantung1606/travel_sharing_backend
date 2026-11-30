@@ -53,7 +53,7 @@ public interface UserRepository extends JpaRepository<User, Long> {
            "LOWER(u.handle) LIKE LOWER(CONCAT('%', :keyword, '%')) OR " +
            "LOWER(u.phoneNumber) LIKE LOWER(CONCAT('%', :keyword, '%'))) " +
            "AND (:status IS NULL OR :status = '' OR u.status = :status) " +
-           "AND (:roleName IS NULL OR :roleName = '' OR r.name = :roleName)")
+           "AND (:roleName IS NULL OR :roleName = '' OR (:roleName = 'STAFF' AND r.name IN ('ROLE_ADMIN', 'ROLE_MODERATOR')) OR r.name = :roleName)")
     Page<User> searchUsersPage(
             @Param("keyword") String keyword,
             @Param("status") String status,
