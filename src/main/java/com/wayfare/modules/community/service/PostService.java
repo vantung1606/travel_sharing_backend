@@ -600,6 +600,15 @@ public class PostService {
     }
 
     @Transactional(readOnly = true)
+    public List<PostDto> getMyPosts(String currentUserEmail) {
+        User user = requireUser(currentUserEmail);
+        return postRepository.findByAuthorOrderByCreatedAtDesc(user).stream()
+                .filter(p -> !"DELETED".equalsIgnoreCase(p.getStatus()))
+                .map(p -> mapToDto(p, user))
+                .collect(Collectors.toList());
+    }
+
+    @Transactional(readOnly = true)
     public List<PostDto> getBookmarkedPosts(String currentUserEmail) {
         User user = requireUser(currentUserEmail);
         List<PostBookmark> bookmarks = postBookmarkRepository.findByUserIdOrderByCreatedAtDesc(user.getId());

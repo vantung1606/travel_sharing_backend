@@ -80,6 +80,18 @@ public class PostController {
         return ResponseEntity.ok(ApiResponse.success("Lấy thống kê địa điểm toàn hệ thống thành công", result));
     }
 
+    @GetMapping("/my")
+    public ResponseEntity<ApiResponse<List<PostDto>>> getMyPosts(
+            @RequestParam(required = false) String email,
+            Authentication authentication) {
+        String effectiveEmail = (authentication != null && authentication.isAuthenticated())
+                ? authentication.getName()
+                : email;
+        log.info("REST request to get my posts: email={}", effectiveEmail);
+        List<PostDto> posts = postService.getMyPosts(effectiveEmail);
+        return ResponseEntity.ok(ApiResponse.success("Lấy danh sách bài viết của tôi thành công", posts));
+    }
+
     @GetMapping("/{id}")
     public ResponseEntity<ApiResponse<PostDto>> getPostById(
             @PathVariable Long id,
