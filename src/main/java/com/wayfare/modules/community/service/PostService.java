@@ -150,8 +150,6 @@ public class PostService {
      * Tách riêng để tái sử dụng cho cả API phân trang và không phân trang.
      */
     private List<Post> loadVisiblePosts(String category, String keyword, User currentUser, Long placeId) {
-        final Long currentUserId = currentUser != null ? currentUser.getId() : null;
-
         List<Post> posts;
         if (keyword != null && !keyword.isBlank()) {
             posts = postRepository.searchPosts(keyword.trim(), "ACTIVE");
@@ -160,20 +158,10 @@ public class PostService {
         }
 
         // Apply post audience rules before returning feed content.
+        // PENDING_REVIEW posts are excluded from the main community feed until approved.
         posts = posts.stream()
                 .filter(p -> canViewPostAudience(p, currentUser))
                 .collect(Collectors.toList());
-
-        // If a user is logged in, also show their own PENDING_REVIEW posts with an amber banner
-        if (currentUser != null) {
-            List<Post> myPending = postRepository.findAll().stream()
-                    .filter(p -> p.getAuthor() != null && p.getAuthor().getId().equals(currentUserId) && "PENDING_REVIEW".equals(p.getStatus()))
-                    .collect(Collectors.toList());
-            if (!myPending.isEmpty()) {
-                posts = new ArrayList<>(posts);
-                posts.addAll(0, myPending);
-            }
-        }
 
         if (category != null && !category.isBlank() && !category.equalsIgnoreCase("ALL") && !category.equalsIgnoreCase("Tất cả")) {
             posts = posts.stream()
