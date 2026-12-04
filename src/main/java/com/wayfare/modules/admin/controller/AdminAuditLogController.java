@@ -1,8 +1,10 @@
 package com.wayfare.modules.admin.controller;
 
 import com.wayfare.common.dto.ApiResponse;
+import com.wayfare.entity.AuditLogArchive;
 import com.wayfare.modules.admin.dto.AuditLogDto;
 import com.wayfare.modules.admin.service.ActivityLogService;
+import com.wayfare.modules.admin.service.AuditLogArchiveService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
@@ -10,6 +12,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 import java.io.IOException;
@@ -24,6 +27,7 @@ import java.util.Map;
 public class AdminAuditLogController {
 
     private final ActivityLogService activityLogService;
+    private final AuditLogArchiveService auditLogArchiveService;
 
     @GetMapping
     public ResponseEntity<ApiResponse<Page<AuditLogDto>>> getAuditLogs(
@@ -72,5 +76,23 @@ public class AdminAuditLogController {
             log.error("Failed to download log file for category {}: {}", category, e.getMessage());
             return ResponseEntity.internalServerError().build();
         }
+    }
+
+    @GetMapping("/archives")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> getCloudArchives() {
+        log.info("REST request to fetch audit log cloud archives");
+        return ResponseEntity.ok(ApiResponse.success("Lấy danh sách lưu trữ Cloud thành công", auditLogArchiveService.getArchiveSummary()));
+    }
+
+    @PostMapping("/archive-now")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<ApiResponse<AuditLogArchive>> archiveExpiredLogsNow(Authentication authentication) {
+        String actor = authentication != null ? authentication.getName() : "ADMIN";
+        log.info("REST request to manually archive >30-day audit logs by {}", actor);
+        AuditLogArchive archive = auditLogArchiveService.archiveExpiredLogs(actor);
+        if (archive == null) {
+            return ResponseEntity.ok(ApiResponse.success("Không có bản ghi nào quá 30 ngày cần đẩy lên Cloud.", null));
+        }
+        return ResponseEntity.ok(ApiResponse.success("Đã nén và đẩy " + archive.getRecordCount() + " bản ghi quá 30 ngày lên Cloudinary!", archive));
     }
 }

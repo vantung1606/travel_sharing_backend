@@ -36,6 +36,43 @@ public class FileUploadService {
         return this.cloudinary != null;
     }
 
+    /**
+     * Upload raw archive bytes (e.g. .jsonl.gz audit log archive) to Cloudinary Cloud Storage.
+     */
+    public Map<String, String> uploadRawBytes(byte[] bytes, String fileName, String folder) {
+        if (bytes == null || bytes.length == 0) {
+            throw new IllegalArgumentException("Dữ liệu tệp lưu trữ trống");
+        }
+        if (cloudinary == null) {
+            log.error("Cloudinary is not configured. Raw archive upload aborted.");
+            throw new IllegalStateException("Hệ thống lưu trữ đám mây Cloudinary chưa sẵn sàng.");
+        }
+        try {
+            String targetFolder = (folder != null && !folder.isBlank()) ? folder : "wayfare/audit-archives";
+            Map<String, Object> params = ObjectUtils.asMap(
+                    "folder", targetFolder,
+                    "public_id", fileName,
+                    "resource_type", "raw",
+                    "overwrite", false
+            );
+            @SuppressWarnings("rawtypes")
+            Map uploadResult = cloudinary.uploader().upload(bytes, params);
+            String secureUrl = (String) uploadResult.get("secure_url");
+            String publicId = (String) uploadResult.get("public_id");
+            if (secureUrl == null || secureUrl.isBlank()) {
+                throw new RuntimeException("Cloudinary không trả về secure_url cho tệp lưu trữ");
+            }
+            log.info("Successfully uploaded raw archive {} ({} bytes) to Cloudinary: {}", fileName, bytes.length, secureUrl);
+            return Map.of(
+                    "secureUrl", secureUrl,
+                    "publicId", publicId != null ? publicId : ""
+            );
+        } catch (Exception e) {
+            log.error("Cloudinary raw upload failed for {}: {}", fileName, e.getMessage(), e);
+            throw new RuntimeException("Đẩy tệp lưu trữ lên Cloudinary thất bại: " + e.getMessage(), e);
+        }
+    }
+
     public String uploadSingleFile(MultipartFile file) {
         return uploadSingleFile(file, null);
     }

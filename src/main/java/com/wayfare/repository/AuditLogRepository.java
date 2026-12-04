@@ -39,4 +39,8 @@ public interface AuditLogRepository extends JpaRepository<AuditLog, Long> {
     long countByCategoryIgnoreCase(String category);
 
     long countByCreatedAtAfter(LocalDateTime dateTime);
+
+    long countByCreatedAtBefore(LocalDateTime cutoff);
+
+    List<AuditLog> findByCreatedAtBeforeOrderByCreatedAtAsc(LocalDateTime cutoff);
 }
