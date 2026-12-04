@@ -1,7 +1,6 @@
 package com.wayfare.modules.admin.controller;
 
 import com.wayfare.common.dto.ApiResponse;
-import com.wayfare.entity.AuditLogArchive;
 import com.wayfare.modules.admin.dto.AuditLogDto;
 import com.wayfare.modules.admin.service.ActivityLogService;
 import com.wayfare.modules.admin.service.AuditLogArchiveService;
@@ -86,13 +85,13 @@ public class AdminAuditLogController {
 
     @PostMapping("/archive-now")
     @PreAuthorize("hasRole('ADMIN')")
-    public ResponseEntity<ApiResponse<AuditLogArchive>> archiveExpiredLogsNow(Authentication authentication) {
+    public ResponseEntity<ApiResponse<Map<String, Object>>> archiveExpiredLogsNow(Authentication authentication) {
         String actor = authentication != null ? authentication.getName() : "ADMIN";
         log.info("REST request to manually archive >30-day audit logs by {}", actor);
-        AuditLogArchive archive = auditLogArchiveService.archiveExpiredLogs(actor);
+        Map<String, Object> archive = auditLogArchiveService.archiveExpiredLogs(actor);
         if (archive == null) {
             return ResponseEntity.ok(ApiResponse.success("Không có bản ghi nào quá 30 ngày cần đẩy lên Cloud.", null));
         }
-        return ResponseEntity.ok(ApiResponse.success("Đã nén và đẩy " + archive.getRecordCount() + " bản ghi quá 30 ngày lên Cloudinary!", archive));
+        return ResponseEntity.ok(ApiResponse.success("Đã nén và đẩy " + archive.get("recordCount") + " bản ghi quá 30 ngày lên Cloudinary!", archive));
     }
 }

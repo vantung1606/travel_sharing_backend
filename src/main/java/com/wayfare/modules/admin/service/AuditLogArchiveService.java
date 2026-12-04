@@ -5,8 +5,6 @@ import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.wayfare.common.service.FileUploadService;
 import com.wayfare.entity.AuditLog;
-import com.wayfare.entity.AuditLogArchive;
-import com.wayfare.repository.AuditLogArchiveRepository;
 import com.wayfare.repository.AuditLogRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -30,7 +28,6 @@ import java.util.zip.GZIPOutputStream;
 public class AuditLogArchiveService {
 
     private final AuditLogRepository auditLogRepository;
-    private final AuditLogArchiveRepository auditLogArchiveRepository;
     private final FileUploadService fileUploadService;
 
     @Value("${wayfare.audit.retention-days:30}")
@@ -48,9 +45,9 @@ public class AuditLogArchiveService {
     public void scheduledArchiveExpiredLogs() {
         log.info("[AuditArchive] Running scheduled 30-day audit log archive job...");
         try {
-            AuditLogArchive archive = archiveExpiredLogs("SYSTEM_SCHEDULER");
+            Map<String, Object> archive = archiveExpiredLogs("SYSTEM_SCHEDULER");
             if (archive != null) {
-                log.info("[AuditArchive] Scheduled job archived {} logs to {}", archive.getRecordCount(), archive.getCloudUrl());
+                log.info("[AuditArchive] Scheduled job archived {} logs to {}", archive.get("recordCount"), archive.get("cloudUrl"));
             } else {
                 log.info("[AuditArchive] Scheduled job found no logs older than {} days.", retentionDays);
             }
@@ -60,7 +57,7 @@ public class AuditLogArchiveService {
     }
 
     @Transactional
-    public AuditLogArchive archiveExpiredLogs(String triggeredBy) {
+    public Map<String, Object> archiveExpiredLogs(String triggeredBy) {
         LocalDateTime cutoff = LocalDateTime.now().minusDays(retentionDays);
         List<AuditLog> expired = auditLogRepository.findByCreatedAtBeforeOrderByCreatedAtAsc(cutoff);
         if (expired.isEmpty()) {
@@ -75,21 +72,17 @@ public class AuditLogArchiveService {
         byte[] gzBytes = compressLogsToJsonlGz(expired);
         String stamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"));
         String fileName = "wayfare-audit-archive-" + stamp + ".jsonl.gz";
+        String actor = triggeredBy != null ? triggeredBy : "ADMIN";
 
-        Map<String, String> uploaded = fileUploadService.uploadRawBytes(gzBytes, fileName, "wayfare/audit-archives");
-
-        AuditLogArchive archive = AuditLogArchive.builder()
-                .fileName(fileName)
-                .cloudUrl(uploaded.get("secureUrl"))
-                .cloudinaryPublicId(uploaded.get("publicId"))
-                .recordCount((long) expired.size())
-                .fileSizeBytes((long) gzBytes.length)
-                .fromDate(expired.get(0).getCreatedAt())
-                .toDate(expired.get(expired.size() - 1).getCreatedAt())
-                .triggeredBy(triggeredBy != null ? triggeredBy : "ADMIN")
-                .build();
-
-        AuditLogArchive saved = auditLogArchiveRepository.save(archive);
+        Map<String, String> uploaded = fileUploadService.uploadRawBytes(
+                gzBytes,
+                fileName,
+                "wayfare/audit-archives",
+                Map.of(
+                        "record_count", String.valueOf(expired.size()),
+                        "triggered_by", actor
+                )
+        );
 
         // Xóa theo batch đúng các bản ghi đã nén và đẩy lên Cloud thành công
         int batchSize = 500;
@@ -98,16 +91,24 @@ public class AuditLogArchiveService {
             auditLogRepository.deleteAllInBatch(expired.subList(i, end));
         }
 
+        Map<String, Object> summary = new HashMap<>();
+        summary.put("fileName", fileName);
+        summary.put("cloudUrl", uploaded.get("secureUrl"));
+        summary.put("cloudinaryPublicId", uploaded.get("publicId"));
+        summary.put("recordCount", (long) expired.size());
+        summary.put("fileSizeBytes", (long) gzBytes.length);
+        summary.put("triggeredBy", actor);
+
         log.info("[AuditArchive] Archived and purged {} audit logs older than {} days -> {}",
-                expired.size(), retentionDays, saved.getCloudUrl());
-        return saved;
+                expired.size(), retentionDays, uploaded.get("secureUrl"));
+        return summary;
     }
 
     @Transactional(readOnly = true)
     public Map<String, Object> getArchiveSummary() {
         LocalDateTime cutoff = LocalDateTime.now().minusDays(retentionDays);
         long pendingCount = auditLogRepository.countByCreatedAtBefore(cutoff);
-        List<AuditLogArchive> archives = auditLogArchiveRepository.findAllByOrderByArchivedAtDesc();
+        List<Map<String, Object>> archives = fileUploadService.listRawArchives("wayfare/audit-archives/");
 
         Map<String, Object> result = new HashMap<>();
         result.put("retentionDays", retentionDays);
@@ -131,4 +132,3 @@ public class AuditLogArchiveService {
         }
     }
 }
-

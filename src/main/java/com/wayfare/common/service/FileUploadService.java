@@ -39,7 +39,7 @@ public class FileUploadService {
     /**
      * Upload raw archive bytes (e.g. .jsonl.gz audit log archive) to Cloudinary Cloud Storage.
      */
-    public Map<String, String> uploadRawBytes(byte[] bytes, String fileName, String folder) {
+    public Map<String, String> uploadRawBytes(byte[] bytes, String fileName, String folder, Map<String, String> contextMeta) {
         if (bytes == null || bytes.length == 0) {
             throw new IllegalArgumentException("Dữ liệu tệp lưu trữ trống");
         }
@@ -49,12 +49,23 @@ public class FileUploadService {
         }
         try {
             String targetFolder = (folder != null && !folder.isBlank()) ? folder : "wayfare/audit-archives";
-            Map<String, Object> params = ObjectUtils.asMap(
+            StringBuilder contextStr = new StringBuilder();
+            if (contextMeta != null && !contextMeta.isEmpty()) {
+                for (Map.Entry<String, String> entry : contextMeta.entrySet()) {
+                    if (contextStr.length() > 0) contextStr.append("|");
+                    String safeVal = entry.getValue() == null ? "" : entry.getValue().replace("|", "_").replace("=", ":");
+                    contextStr.append(entry.getKey()).append("=").append(safeVal);
+                }
+            }
+            Map<String, Object> params = new java.util.HashMap<>(ObjectUtils.asMap(
                     "folder", targetFolder,
                     "public_id", fileName,
                     "resource_type", "raw",
                     "overwrite", false
-            );
+            ));
+            if (contextStr.length() > 0) {
+                params.put("context", contextStr.toString());
+            }
             @SuppressWarnings("rawtypes")
             Map uploadResult = cloudinary.uploader().upload(bytes, params);
             String secureUrl = (String) uploadResult.get("secure_url");
@@ -70,6 +81,75 @@ public class FileUploadService {
         } catch (Exception e) {
             log.error("Cloudinary raw upload failed for {}: {}", fileName, e.getMessage(), e);
             throw new RuntimeException("Đẩy tệp lưu trữ lên Cloudinary thất bại: " + e.getMessage(), e);
+        }
+    }
+
+    /**
+     * List raw archive files directly from Cloudinary Admin API (no extra DB table needed).
+     */
+    @SuppressWarnings("unchecked")
+    public List<Map<String, Object>> listRawArchives(String folderPrefix) {
+        if (cloudinary == null) {
+            return List.of();
+        }
+        try {
+            String prefix = (folderPrefix != null && !folderPrefix.isBlank()) ? folderPrefix : "wayfare/audit-archives/";
+            Map<String, Object> params = ObjectUtils.asMap(
+                    "type", "upload",
+                    "resource_type", "raw",
+                    "prefix", prefix,
+                    "max_results", 50,
+                    "context", true
+            );
+            @SuppressWarnings("rawtypes")
+            Map response = cloudinary.api().resources(params);
+            Object rawResources = response.get("resources");
+            if (!(rawResources instanceof List<?> resourceList)) {
+                return List.of();
+            }
+
+            List<Map<String, Object>> archives = new ArrayList<>();
+            for (Object item : resourceList) {
+                if (!(item instanceof Map<?, ?> resMap)) continue;
+                String publicId = resMap.get("public_id") != null ? String.valueOf(resMap.get("public_id")) : "";
+                String secureUrl = resMap.get("secure_url") != null ? String.valueOf(resMap.get("secure_url")) : "";
+                long bytes = resMap.get("bytes") instanceof Number num ? num.longValue() : 0L;
+                String createdAt = resMap.get("created_at") != null ? String.valueOf(resMap.get("created_at")) : "";
+                String fileName = publicId.contains("/") ? publicId.substring(publicId.lastIndexOf('/') + 1) : publicId;
+
+                long recordCount = 0L;
+                String triggeredBy = "CLOUD";
+                Object ctxObj = resMap.get("context");
+                if (ctxObj instanceof Map<?, ?> ctxMap) {
+                    Object customObj = ctxMap.get("custom");
+                    if (customObj instanceof Map<?, ?> customMap) {
+                        if (customMap.get("record_count") != null) {
+                            try {
+                                recordCount = Long.parseLong(String.valueOf(customMap.get("record_count")));
+                            } catch (NumberFormatException ignored) {}
+                        }
+                        if (customMap.get("triggered_by") != null) {
+                            triggeredBy = String.valueOf(customMap.get("triggered_by"));
+                        }
+                    }
+                }
+
+                Map<String, Object> row = new java.util.HashMap<>();
+                row.put("cloudinaryPublicId", publicId);
+                row.put("fileName", fileName);
+                row.put("cloudUrl", secureUrl);
+                row.put("fileSizeBytes", bytes);
+                row.put("archivedAt", createdAt);
+                row.put("recordCount", recordCount);
+                row.put("triggeredBy", triggeredBy);
+                archives.add(row);
+            }
+            archives.sort((a, b) -> String.valueOf(b.getOrDefault("archivedAt", ""))
+                    .compareTo(String.valueOf(a.getOrDefault("archivedAt", ""))));
+            return archives;
+        } catch (Exception e) {
+            log.warn("Could not list raw audit archives from Cloudinary: {}", e.getMessage());
+            return List.of();
         }
     }
 
