@@ -102,6 +102,7 @@ public class SecurityConfig {
             "http://localhost:*",
             "http://127.0.0.1:*",
             "https://*.up.railway.app",
+            "https://wayfare.up.railway.app",
             "https://travelsharingfrontend-production.up.railway.app",
             "https://travelsharingbackend-production.up.railway.app"
         ));
