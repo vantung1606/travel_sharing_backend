@@ -67,12 +67,8 @@ public class UserController {
     }
 
     @GetMapping("/following/ids")
-    public ResponseEntity<ApiResponse<List<Long>>> getFollowingUserIds(
-            @RequestParam(required = false) String email,
-            Authentication authentication) {
-        String currentUserEmail = (email != null && !email.trim().isEmpty())
-                ? email.trim()
-                : extractViewerEmail(authentication);
+    public ResponseEntity<ApiResponse<List<Long>>> getFollowingUserIds(Authentication authentication) {
+        String currentUserEmail = extractViewerEmail(authentication);
 
         if (currentUserEmail == null || currentUserEmail.isEmpty()) {
             return ResponseEntity.ok(ApiResponse.success("Chưa đăng nhập, danh sách theo dõi trống", List.of()));

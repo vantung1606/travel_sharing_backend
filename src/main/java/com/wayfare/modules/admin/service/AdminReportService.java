@@ -73,6 +73,7 @@ public class AdminReportService {
         return "Unknown";
     }
 
+    @org.springframework.transaction.annotation.Transactional(readOnly = true)
     public AdminReportMetricsDto getMetrics() {
         log.info("Calculating Admin Report and Moderation KPIs");
         LocalDateTime startOfToday = LocalDate.now().atStartOfDay();
@@ -108,6 +109,7 @@ public class AdminReportService {
                 .build();
     }
 
+    @org.springframework.transaction.annotation.Transactional(readOnly = true)
     public List<AdminPostDto> getReportedPosts(String keyword) {
         log.info("Fetching reported and pending community posts, keyword: '{}'", keyword);
         org.springframework.security.core.Authentication authentication =
@@ -161,6 +163,7 @@ public class AdminReportService {
                 .anyMatch(authority -> code.equals(authority.getAuthority()));
     }
 
+    @org.springframework.transaction.annotation.Transactional(readOnly = true)
     public List<AdminPostDto> getAllArticles(String keyword, String status) {
         log.info("Fetching all community posts for moderation, keyword: '{}', status: '{}'", keyword, status);
         String filterKeyword = (keyword == null || keyword.trim().isEmpty()) ? null : keyword.trim().toLowerCase();

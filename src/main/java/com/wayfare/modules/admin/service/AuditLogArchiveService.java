@@ -42,6 +42,7 @@ public class AuditLogArchiveService {
      * Đẩy toàn bộ audit log quá 30 ngày lên Cloudinary (.jsonl.gz) rồi xóa khỏi CSDL.
      */
     @Scheduled(cron = "0 15 2 * * *", zone = "Asia/Ho_Chi_Minh")
+    @Transactional
     public void scheduledArchiveExpiredLogs() {
         log.info("[AuditArchive] Running scheduled 30-day audit log archive job...");
         try {

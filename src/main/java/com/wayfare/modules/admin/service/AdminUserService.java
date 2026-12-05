@@ -41,6 +41,7 @@ public class AdminUserService {
     private final PasswordEncoder passwordEncoder;
     private final ActivityLogService activityLogService;
     private final NotificationService notificationService;
+    private final PermissionService permissionService;
 
     @Transactional(readOnly = true)
     public Page<UserDto> getUsers(String keyword, String role, String status, Pageable pageable) {
@@ -164,6 +165,7 @@ public class AdminUserService {
 
         user.setRoles(roles);
         User saved = userRepository.save(user);
+        permissionService.clearUserCache(saved.getEmail());
         log.info("Successfully updated roles for user id: {} -> {}", userId, roles.stream().map(Role::getName).collect(Collectors.joining(", ")));
         activityLogService.recordLog(user, "ROLE_MANAGEMENT", "Cập nhật phân quyền tài khoản " + user.getEmail() + " thành " + targetRole + " bởi Admin " + adminEmail, request);
 

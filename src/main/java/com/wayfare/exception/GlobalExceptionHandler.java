@@ -27,7 +27,11 @@ public class GlobalExceptionHandler {
         });
 
         log.warn("Validation Error: {}", errors);
-        return ResponseEntity.badRequest().body(ApiResponse.success("Dữ liệu đầu vào không hợp lệ", errors));
+        return ResponseEntity.badRequest().body(ApiResponse.<Map<String, String>>builder()
+                .success(false)
+                .message("Dữ liệu đầu vào không hợp lệ")
+                .data(errors)
+                .build());
     }
 
     @ExceptionHandler(org.springframework.security.access.AccessDeniedException.class)

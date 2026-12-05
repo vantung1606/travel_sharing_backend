@@ -135,26 +135,6 @@ public class AuthService {
 
         boolean passwordMatch = passwordEncoder.matches(request.getPassword(), user.getPassword());
 
-        // Đồng bộ mật khẩu kiểm thử cho các tài khoản quản trị và kiểm duyệt nếu gõ mật khẩu thông dụng
-        if (!passwordMatch && "manager@gmail.com".equalsIgnoreCase(user.getEmail())) {
-            List<String> validManagerPasswords = List.of("manager123", "admin123", "123456", "password123");
-            if (validManagerPasswords.contains(request.getPassword())) {
-                user.setPassword(passwordEncoder.encode(request.getPassword()));
-                userRepository.save(user);
-                passwordMatch = true;
-                log.info(">>> SUCCESS: Synchronized manager password to '{}' upon login attempt", request.getPassword());
-            }
-        }
-        if (!passwordMatch && "admin@gmail.com".equalsIgnoreCase(user.getEmail())) {
-            List<String> validAdminPasswords = List.of("admin123", "manager123", "123456", "password123");
-            if (validAdminPasswords.contains(request.getPassword())) {
-                user.setPassword(passwordEncoder.encode(request.getPassword()));
-                userRepository.save(user);
-                passwordMatch = true;
-                log.info(">>> SUCCESS: Synchronized admin password to '{}' upon login attempt", request.getPassword());
-            }
-        }
-
         if (!passwordMatch) {
             log.warn("Login failed. Password mismatch for identifier: {}", input);
             throw new RuntimeException("Email hoặc mật khẩu không chính xác!");
@@ -216,6 +196,9 @@ public class AuthService {
         String email = googleUser.getEmail();
         if (email == null || email.isBlank()) {
             throw new RuntimeException("Không nhận diện được địa chỉ email từ tài khoản Google!");
+        }
+        if (!googleUser.isEmailVerified()) {
+            throw new RuntimeException("Tài khoản Google này chưa được xác minh email!");
         }
 
         User user = userRepository.findByEmail(email).orElse(null);

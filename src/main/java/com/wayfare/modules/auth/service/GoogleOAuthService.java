@@ -6,6 +6,7 @@ import lombok.Builder;
 import lombok.Data;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
@@ -20,6 +21,9 @@ public class GoogleOAuthService {
 
     private final ObjectMapper objectMapper;
     private final RestTemplate restTemplate = new RestTemplate();
+
+    @Value("${google.client-id:}")
+    private String googleClientId;
 
     @Data
     @Builder
@@ -50,6 +54,11 @@ public class GoogleOAuthService {
             if (response.getStatusCode().is2xxSuccessful() && response.getBody() != null) {
                 JsonNode json = objectMapper.readTree(response.getBody());
                 if (json.has("email")) {
+                    String aud = json.has("aud") ? json.get("aud").asText() : "";
+                    if (googleClientId != null && !googleClientId.isBlank() && !aud.isBlank() && !googleClientId.equals(aud)) {
+                        log.warn("Google ID Token audience mismatch: expected={}, actual={}", googleClientId, aud);
+                        throw new RuntimeException("Google Token không thuộc ứng dụng Wayfare!");
+                    }
                     String email = json.get("email").asText();
                     String name = json.has("name") ? json.get("name").asText() : email.split("@")[0];
                     String picture = json.has("picture") ? json.get("picture").asText() : null;
@@ -86,6 +95,11 @@ public class GoogleOAuthService {
             if (response.getStatusCode().is2xxSuccessful() && response.getBody() != null) {
                 JsonNode json = objectMapper.readTree(response.getBody());
                 if (json.has("email")) {
+                    String aud = json.has("aud") ? json.get("aud").asText() : "";
+                    if (googleClientId != null && !googleClientId.isBlank() && !aud.isBlank() && !googleClientId.equals(aud)) {
+                        log.warn("Google ID Token audience mismatch: expected={}, actual={}", googleClientId, aud);
+                        throw new RuntimeException("Google Token không thuộc ứng dụng Wayfare!");
+                    }
                     String email = json.get("email").asText();
                     String name = json.has("name") ? json.get("name").asText() : email.split("@")[0];
                     String picture = json.has("picture") ? json.get("picture").asText() : null;

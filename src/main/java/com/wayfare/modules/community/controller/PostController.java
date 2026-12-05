@@ -81,12 +81,12 @@ public class PostController {
     }
 
     @GetMapping("/my")
-    public ResponseEntity<ApiResponse<List<PostDto>>> getMyPosts(
-            @RequestParam(required = false) String email,
-            Authentication authentication) {
-        String effectiveEmail = (authentication != null && authentication.isAuthenticated())
-                ? authentication.getName()
-                : email;
+    public ResponseEntity<ApiResponse<List<PostDto>>> getMyPosts(Authentication authentication) {
+        if (authentication == null || !authentication.isAuthenticated()
+                || "anonymousUser".equals(authentication.getName())) {
+            throw new org.springframework.security.access.AccessDeniedException("Vui lòng đăng nhập để xem bài viết của bạn!");
+        }
+        String effectiveEmail = authentication.getName();
         log.info("REST request to get my posts: email={}", effectiveEmail);
         List<PostDto> posts = postService.getMyPosts(effectiveEmail);
         return ResponseEntity.ok(ApiResponse.success("Lấy danh sách bài viết của tôi thành công", posts));

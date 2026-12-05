@@ -135,7 +135,12 @@ public class ItineraryService {
             for (Itinerary it : myList) map.put(it.getId(), it);
             for (Itinerary it : publicList) map.putIfAbsent(it.getId(), it);
             list = new ArrayList<>(map.values());
-            list.sort((a, b) -> b.getCreatedAt().compareTo(a.getCreatedAt()));
+            list.sort((a, b) -> {
+                if (a.getCreatedAt() == null && b.getCreatedAt() == null) return 0;
+                if (a.getCreatedAt() == null) return 1;
+                if (b.getCreatedAt() == null) return -1;
+                return b.getCreatedAt().compareTo(a.getCreatedAt());
+            });
         } else {
             list = itineraryRepository.findPublicWithCreator();
         }
