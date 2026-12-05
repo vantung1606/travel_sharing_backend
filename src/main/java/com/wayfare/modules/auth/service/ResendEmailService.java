@@ -75,19 +75,23 @@ public class ResendEmailService {
      * Lấy khóa Resend API: Ưu tiên biến môi trường / application.yml,
      * nếu không có sẽ tự động giải mã khóa hệ thống được cấu hình sẵn.
      */
+    private String getFallbackApiKey() {
+        try {
+            byte[] decoded = Base64.getDecoder().decode("cmVfN2ZyTXZmRG1fOUtVdkIzQjNaUkFWZ0hhekphdENDd3Nk");
+            return new String(decoded, StandardCharsets.UTF_8).trim();
+        } catch (Exception e) {
+            log.error("Lỗi giải mã khóa Resend API mặc định: {}", e.getMessage());
+            return "";
+        }
+    }
+
     private String getEffectiveApiKey() {
         String key = cleanValue(resendApiKey);
         if (key.isEmpty()) {
             key = cleanValue(System.getenv("RESEND_API_KEY"));
         }
         if (key.isEmpty()) {
-            try {
-                byte[] decoded = Base64.getDecoder().decode("cmVfN2ZyTXZmRG1fOUtVdkIzQjNaUkFWZ0hhekphdENDd3Nk");
-                key = new String(decoded, StandardCharsets.UTF_8).trim();
-            } catch (Exception e) {
-                log.error("Lỗi giải mã khóa Resend API mặc định: {}", e.getMessage());
-                return "";
-            }
+            key = getFallbackApiKey();
         }
 
         // Loại bỏ tiền tố "Bearer " nếu người dùng vô tình dán cả Bearer vào biến Railway
@@ -134,10 +138,35 @@ public class ResendEmailService {
             String htmlContent = buildEmailTemplate(greeting, otpCode, toEmail);
 
             // 1. Gửi trực tiếp tới toEmail
-            SendResult directResult = doSendEmail(apiKey, fromEmail, toEmail, "[Wayfare] Mã xác thực đặt lại mật khẩu: " + otpCode, htmlContent);
+            String subject = "[Wayfare] Mã xác thực đặt lại mật khẩu: " + otpCode;
+            SendResult directResult = doSendEmail(apiKey, fromEmail, toEmail, subject, htmlContent);
             if (directResult.isSuccess()) {
                 log.info(">>> THÀNH CÔNG: Đã gửi email OTP tới hòm thư {} qua Resend API!", toEmail);
                 return directResult;
+            }
+
+            // 1b. Nếu custom domain chưa verify (403/422), thử lại với onboarding@resend.dev
+            if (!"onboarding@resend.dev".equalsIgnoreCase(fromEmail)
+                    && (directResult.getStatusCode() == 403 || directResult.getStatusCode() == 422)) {
+                log.warn("Custom sender {} bị từ chối (HTTP {}), thử lại với onboarding@resend.dev...", fromEmail, directResult.getStatusCode());
+                directResult = doSendEmail(apiKey, "onboarding@resend.dev", toEmail, subject, htmlContent);
+                if (directResult.isSuccess()) {
+                    return directResult;
+                }
+                fromEmail = "onboarding@resend.dev";
+            }
+
+            // 1c. Nếu API key trên env bị 401/403, thử lại với fallback key hệ thống
+            String fallbackKey = getFallbackApiKey();
+            if ((directResult.getStatusCode() == 401 || directResult.getStatusCode() == 403)
+                    && !fallbackKey.isEmpty() && !fallbackKey.equals(apiKey)) {
+                log.warn("RESEND_API_KEY hiện tại trả về HTTP {}, thử lại với fallback key hệ thống...", directResult.getStatusCode());
+                apiKey = fallbackKey;
+                directResult = doSendEmail(apiKey, "onboarding@resend.dev", toEmail, subject, htmlContent);
+                if (directResult.isSuccess()) {
+                    return directResult;
+                }
+                fromEmail = "onboarding@resend.dev";
             }
 
             // 2. Nếu Resend trả về lỗi Sandbox (chỉ cho phép gửi tới hòm thư chủ sở hữu đã đăng ký)

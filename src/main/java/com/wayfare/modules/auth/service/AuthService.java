@@ -324,7 +324,9 @@ public class AuthService {
 
         if (!sendResult.isSuccess()) {
             log.error("Không thể gửi email OTP qua Resend tới {}: HTTP {} -> {}", email, sendResult.getStatusCode(), sendResult.getMessage());
-            throw new RuntimeException("Lỗi gửi Resend (HTTP " + sendResult.getStatusCode() + "): " + sendResult.getMessage());
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE,
+                    "Hệ thống gửi email OTP tạm thời gặp sự cố (Resend HTTP " + sendResult.getStatusCode() + "): " + sendResult.getMessage());
         }
 
         Map<String, Object> response = new HashMap<>();
