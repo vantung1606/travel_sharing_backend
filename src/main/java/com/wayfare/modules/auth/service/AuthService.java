@@ -40,6 +40,25 @@ public class AuthService {
     private final org.springframework.beans.factory.ObjectProvider<com.wayfare.modules.admin.service.PermissionService> permissionServiceProvider;
     private final com.wayfare.repository.PasswordResetTokenRepository passwordResetTokenRepository;
     private final ResendEmailService resendEmailService;
+    private final com.wayfare.repository.ItineraryRepository itineraryRepository;
+    private final com.wayfare.repository.PostRepository postRepository;
+    private final com.wayfare.repository.UserFollowRepository userFollowRepository;
+
+    private String resolveEffectiveTier(User user) {
+        if (user == null) return "bronze";
+        boolean isAdmin = user.getRoles() != null && user.getRoles().stream()
+                .anyMatch(r -> r.getName() != null && r.getName().contains("ADMIN"));
+        if (isAdmin) return "diamond";
+        String dbRaw = user.getTier() != null ? user.getTier().trim().toLowerCase() : "bronze";
+        int dbLevel = "diamond".equals(dbRaw) ? 4 : ("gold".equals(dbRaw) ? 3 : ("silver".equals(dbRaw) ? 2 : 1));
+        long itinsCount = user.getId() != null ? itineraryRepository.countByCreatorId(user.getId()) : 0L;
+        long postsCount = user.getId() != null ? postRepository.countByAuthorId(user.getId()) : 0L;
+        long followersCount = user.getId() != null ? userFollowRepository.countByFollowingId(user.getId()) : 0L;
+        long xp = (itinsCount * 60L) + (postsCount * 40L) + (followersCount * 15L);
+        int xpLevel = xp >= 800 ? 4 : (xp >= 400 ? 3 : (xp >= 150 ? 2 : 1));
+        int finalLevel = Math.max(dbLevel, xpLevel);
+        return finalLevel == 4 ? "diamond" : (finalLevel == 3 ? "gold" : (finalLevel == 2 ? "silver" : "bronze"));
+    }
 
     private Set<String> resolvePermissions(String email) {
         if (email == null || email.isBlank()) return Set.of();
@@ -108,7 +127,7 @@ public class AuthService {
                 .fullName(savedUser.getFullName())
                 .handle(savedUser.getHandle())
                 .avatar(savedUser.getAvatarUrl())
-                .tier(savedUser.getTier() != null ? savedUser.getTier() : "bronze")
+                .tier(resolveEffectiveTier(savedUser))
                 .roles(savedUser.getRoles().stream().map(Role::getName).collect(Collectors.toSet()))
                 .permissions(resolvePermissions(savedUser.getEmail()))
                 .build();
@@ -160,7 +179,7 @@ public class AuthService {
                 .fullName(user.getFullName())
                 .handle(user.getHandle())
                 .avatar(user.getAvatarUrl() != null ? user.getAvatarUrl() : "https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=300&q=80")
-                .tier(user.getTier() != null ? user.getTier() : "bronze")
+                .tier(resolveEffectiveTier(user))
                 .roles(user.getRoles().stream().map(Role::getName).collect(Collectors.toSet()))
                 .permissions(resolvePermissions(user.getEmail()))
                 .build();
@@ -268,7 +287,7 @@ public class AuthService {
                 .fullName(user.getFullName())
                 .handle(user.getHandle())
                 .avatar(user.getAvatarUrl() != null ? user.getAvatarUrl() : "https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=300&q=80")
-                .tier(user.getTier() != null ? user.getTier() : "bronze")
+                .tier(resolveEffectiveTier(user))
                 .roles(user.getRoles().stream().map(Role::getName).collect(Collectors.toSet()))
                 .permissions(resolvePermissions(user.getEmail()))
                 .build();
