@@ -242,22 +242,11 @@ public class DataInitializer implements CommandLineRunner {
                 }
         );
 
-        // Seed Account: vantung2k44@gmail.com / password123 (Chủ tài khoản hệ thống Wayfare & Resend Email Owner)
+        // Seed Account: vantung2k44@gmail.com / password123 (chỉ khởi tạo role mặc định nếu chưa tồn tại hoặc chưa có role nào)
         userRepository.findByEmail("vantung2k44@gmail.com").ifPresentOrElse(
                 vt -> {
-                    boolean needSave = false;
-                    if (vt.getRoles() == null || !vt.getRoles().contains(adminRole)) {
-                        Set<Role> roles = new java.util.HashSet<>(vt.getRoles() != null ? vt.getRoles() : Set.of());
-                        roles.add(adminRole);
-                        roles.add(userRole);
-                        vt.setRoles(roles);
-                        needSave = true;
-                    }
-                    if (Boolean.TRUE.equals(vt.getIsLocked())) {
-                        vt.setIsLocked(false);
-                        needSave = true;
-                    }
-                    if (needSave) {
+                    if (vt.getRoles() == null || vt.getRoles().isEmpty()) {
+                        vt.setRoles(new java.util.HashSet<>(Set.of(adminRole, userRole)));
                         userRepository.save(vt);
                     }
                 },
