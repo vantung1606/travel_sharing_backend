@@ -364,10 +364,19 @@ public class AdminUserService {
             log.warn("Could not calculate realTripsCount for user {}: {}", u.getId(), e.getMessage());
         }
 
-        String resolvedTier = u.getTier() != null && !u.getTier().isBlank() ? u.getTier().toLowerCase() : "bronze";
-        if (roleNames.contains("ROLE_ADMIN") && ("bronze".equalsIgnoreCase(resolvedTier) || resolvedTier.isBlank())) {
-            resolvedTier = "diamond";
+        long followersCount = 0L;
+        try {
+            followersCount = u.getId() != null ? userFollowRepository.countByFollowingId(u.getId()) : 0L;
+        } catch (Exception e) {
+            log.warn("Could not calculate followersCount for user {}: {}", u.getId(), e.getMessage());
         }
+
+        String dbRaw = u.getTier() != null && !u.getTier().isBlank() ? u.getTier().trim().toLowerCase() : "bronze";
+        int dbLevel = "diamond".equals(dbRaw) ? 4 : ("gold".equals(dbRaw) ? 3 : ("silver".equals(dbRaw) ? 2 : 1));
+        long xp = (realTripsCount * 60L) + (realPostsCount * 40L) + (followersCount * 15L);
+        int xpLevel = xp >= 800 ? 4 : (xp >= 400 ? 3 : (xp >= 150 ? 2 : 1));
+        int finalLevel = roleNames.contains("ROLE_ADMIN") ? 4 : Math.max(dbLevel, xpLevel);
+        String resolvedTier = finalLevel == 4 ? "diamond" : (finalLevel == 3 ? "gold" : (finalLevel == 2 ? "silver" : "bronze"));
 
         return UserDto.builder()
                 .id(u.getId())
