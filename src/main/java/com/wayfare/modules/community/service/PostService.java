@@ -58,6 +58,7 @@ public class PostService {
     private final ReportRepository reportRepository;
     private final PostBookmarkRepository postBookmarkRepository;
     private final UserFollowRepository userFollowRepository;
+    private final com.wayfare.modules.user.service.UserTierSyncService userTierSyncService;
 
     public PostService(PostRepository postRepository,
                        PostLikeRepository postLikeRepository,
@@ -71,7 +72,8 @@ public class PostService {
                        AiContentModerationService aiContentModerationService,
                        ReportRepository reportRepository,
                        PostBookmarkRepository postBookmarkRepository,
-                       UserFollowRepository userFollowRepository) {
+                       UserFollowRepository userFollowRepository,
+                       com.wayfare.modules.user.service.UserTierSyncService userTierSyncService) {
         this.postRepository = postRepository;
         this.postLikeRepository = postLikeRepository;
         this.postCommentRepository = postCommentRepository;
@@ -85,6 +87,7 @@ public class PostService {
         this.reportRepository = reportRepository;
         this.postBookmarkRepository = postBookmarkRepository;
         this.userFollowRepository = userFollowRepository;
+        this.userTierSyncService = userTierSyncService;
     }
 
     private String resolveAuthorTier(User author) {
@@ -388,6 +391,7 @@ public class PostService {
 
         Post saved = postRepository.save(newPost);
         log.info("Community post saved successfully with ID: {}, Status: {}, AI Score: {}", saved.getId(), saved.getStatus(), saved.getAiSafetyScore());
+        userTierSyncService.syncUserTier(author);
 
         // Audit log & Notifications
         if (!requiresManualReview) {

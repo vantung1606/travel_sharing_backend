@@ -40,6 +40,7 @@ public class UserFollowService {
     private final NotificationService notificationService;
     private final PostService postService;
     private final PasswordEncoder passwordEncoder;
+    private final UserTierSyncService userTierSyncService;
 
     @Transactional
     public Map<String, Object> toggleFollow(Long targetUserId, String currentUserEmail) {
@@ -83,6 +84,7 @@ public class UserFollowService {
             }
         }
 
+        userTierSyncService.syncUserTier(targetUser);
         long followersCount = userFollowRepository.countByFollowingId(targetUser.getId());
         long followingCount = userFollowRepository.countByFollowerId(targetUser.getId());
 

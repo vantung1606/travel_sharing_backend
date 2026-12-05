@@ -47,6 +47,7 @@ public class ItineraryService {
     private final NotificationService notificationService;
     private final ActivityLogService activityLogService;
     private final com.wayfare.repository.PostRepository postRepository;
+    private final com.wayfare.modules.user.service.UserTierSyncService userTierSyncService;
 
     @Transactional(readOnly = true)
     public List<ItineraryDto> getItinerariesForUser(String email) {
@@ -241,6 +242,7 @@ public class ItineraryService {
         }
 
         log.info("Successfully created itinerary id: {}", saved.getId());
+        userTierSyncService.syncUserTier(creator);
 
         // Trigger real notification for creator
         try {
@@ -832,6 +834,7 @@ public class ItineraryService {
             log.warn("Non-critical error logging clone activity: {}", e.getMessage());
         }
 
+        userTierSyncService.syncUserTier(requester);
         ItineraryDto dto = mapToSummaryDto(saved);
         dto.setDetails(clonedDetails.stream().map(this::mapDetailToDto).collect(Collectors.toList()));
         return dto;
@@ -973,6 +976,7 @@ public class ItineraryService {
             log.warn("Non-critical error logging AI generation: {}", e.getMessage());
         }
 
+        userTierSyncService.syncUserTier(requester);
         ItineraryDto dto = mapToSummaryDto(saved);
         dto.setDetails(generatedDetails.stream().map(this::mapDetailToDto).collect(Collectors.toList()));
         return dto;
