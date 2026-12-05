@@ -16,6 +16,8 @@ public interface ItineraryRepository extends JpaRepository<Itinerary, Long> {
 
     long countByStatus(String status);
 
+    long countByCreatorId(Long creatorId);
+
     @Query("SELECT i FROM Itinerary i LEFT JOIN FETCH i.creator WHERE i.creator = :creator ORDER BY i.createdAt DESC")
     List<Itinerary> findByCreatorOrderByCreatedAtDesc(@Param("creator") com.wayfare.entity.User creator);
 

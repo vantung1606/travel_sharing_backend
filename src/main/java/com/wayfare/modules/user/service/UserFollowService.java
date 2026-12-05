@@ -227,10 +227,12 @@ public class UserFollowService {
                 .collect(Collectors.toList());
 
         boolean isAdmin = targetUser.getRoles() != null && targetUser.getRoles().stream().anyMatch(r -> r.getName().contains("ADMIN"));
-        String rawTier = targetUser.getTier() != null && !targetUser.getTier().isBlank() ? targetUser.getTier() : "bronze";
-        if (isAdmin) {
-            rawTier = "diamond";
-        }
+        long xp = (userItineraries.size() * 60L) + (allUserPosts.size() * 40L) + (followersCount * 15L);
+        int xpLevel = xp >= 800 ? 4 : (xp >= 400 ? 3 : (xp >= 150 ? 2 : 1));
+        String dbRawTier = targetUser.getTier() != null ? targetUser.getTier().trim().toLowerCase() : "bronze";
+        int dbLevel = "diamond".equals(dbRawTier) ? 4 : ("gold".equals(dbRawTier) ? 3 : ("silver".equals(dbRawTier) ? 2 : 1));
+        int finalLevel = isAdmin ? 4 : Math.max(dbLevel, xpLevel);
+        String rawTier = finalLevel == 4 ? "diamond" : (finalLevel == 3 ? "gold" : (finalLevel == 2 ? "silver" : "bronze"));
         String rankTitle;
         if ("diamond".equalsIgnoreCase(rawTier)) {
             rankTitle = "Huyền Thoại Kim Cương";
