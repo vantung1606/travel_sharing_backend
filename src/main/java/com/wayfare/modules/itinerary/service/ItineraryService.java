@@ -176,6 +176,12 @@ public class ItineraryService {
         return dto;
     }
 
+    private String clampString(String value, int maxLength) {
+        if (value == null) return null;
+        String trimmed = value.trim();
+        return trimmed.length() > maxLength ? trimmed.substring(0, maxLength) : trimmed;
+    }
+
     @Transactional
     public ItineraryDto createItinerary(ItineraryDto request, String creatorEmail) {
         return createItinerary(request, creatorEmail, null);
@@ -190,17 +196,17 @@ public class ItineraryService {
 
         Itinerary itinerary = Itinerary.builder()
                 .creator(creator)
-                .title(request.getTitle() != null ? request.getTitle() : "Chuyến đi mới")
-                .destination(request.getDestination() != null ? request.getDestination() : "Việt Nam")
+                .title(clampString(request.getTitle() != null ? request.getTitle() : "Chuyến đi mới", 200))
+                .destination(clampString(request.getDestination() != null ? request.getDestination() : "Việt Nam", 150))
                 .startDate(request.getStartDate())
                 .endDate(request.getEndDate())
                 .budgetTotal(request.getBudgetTotal() != null ? request.getBudgetTotal() : BigDecimal.valueOf(5000000))
-                .coverImageUrl(request.getCoverImageUrl())
+                .coverImageUrl(clampString(request.getCoverImageUrl(), 500))
                 .isAiGenerated(Boolean.TRUE.equals(request.getIsAiGenerated()))
                 .isPublic(request.getIsPublic() != null ? request.getIsPublic() : true)
-                .status(request.getStatus() != null ? request.getStatus() : "ACTIVE")
-                .groupType(request.getGroupType() != null ? request.getGroupType() : "Cá nhân")
-                .travelStyle(request.getTravelStyle() != null ? request.getTravelStyle() : "Nghỉ dưỡng & Khám phá")
+                .status(clampString(request.getStatus() != null ? request.getStatus() : "ACTIVE", 30))
+                .groupType(clampString(request.getGroupType() != null ? request.getGroupType() : "Cá nhân", 50))
+                .travelStyle(clampString(request.getTravelStyle() != null ? request.getTravelStyle() : "Nghỉ dưỡng & Khám phá", 100))
                 .build();
 
         Itinerary saved = itineraryRepository.save(itinerary);
@@ -218,16 +224,16 @@ public class ItineraryService {
             for (ItineraryDetailDto d : request.getDetails()) {
                 ItineraryDetail detail = ItineraryDetail.builder()
                         .itinerary(saved)
-                        .locationName(d.getLocationName())
-                        .locationAddress(d.getLocationAddress())
-                        .category(d.getCategory())
+                        .locationName(clampString(d.getLocationName(), 150))
+                        .locationAddress(clampString(d.getLocationAddress(), 255))
+                        .category(clampString(d.getCategory(), 50))
                         .dayNumber(d.getDayNumber() != null ? d.getDayNumber() : 1)
-                        .dayTitle(d.getDayTitle())
+                        .dayTitle(clampString(d.getDayTitle(), 150))
                         .visitOrder(d.getVisitOrder() != null ? d.getVisitOrder() : 1)
                         .startTime(d.getStartTime())
                         .estimatedCost(d.getEstimatedCost())
                         .aiTip(d.getAiTip())
-                        .transitInfo(d.getTransitInfo())
+                        .transitInfo(clampString(d.getTransitInfo(), 150))
                         .note(d.getNote())
                         .build();
                 itineraryDetailRepository.save(detail);
