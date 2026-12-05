@@ -48,7 +48,7 @@ public class ChatWebSocketController {
 
     @MessageMapping("/chat.sendMessage")
     public void handleIncomingMessage(@Payload WebSocketMessagePayload payload) {
-        if (payload == null || payload.getRoomId() == null || payload.getContent() == null) {
+        if (payload == null || payload.getRoomId() == null || payload.getContent() == null || payload.getContent().isBlank()) {
             log.warn("Invalid WebSocket message payload received");
             return;
         }

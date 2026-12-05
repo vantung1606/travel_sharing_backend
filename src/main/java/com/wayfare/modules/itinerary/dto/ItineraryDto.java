@@ -29,8 +29,7 @@ public class ItineraryDto {
     private BigDecimal budgetTotal;
     private String coverImageUrl;
     private Boolean isAiGenerated;
-    @Builder.Default
-    private Boolean isPublic = true;
+    private Boolean isPublic;
     private String status;
     private String groupType;
     private String travelStyle;

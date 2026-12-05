@@ -219,29 +219,11 @@ public class ChatService {
         ChatRoom room = chatRoomRepository.findById(roomId)
                 .orElseThrow(() -> new ResourceNotFoundException("Phòng chat không tồn tại: " + roomId));
 
-        // Tự động gia nhập phòng nếu là người dùng hợp lệ
-        ChatMember member = chatMemberRepository.findByChatRoomIdAndUserId(roomId, currentUser.getId())
-                .orElseGet(() -> {
-                    if ("DIRECT".equalsIgnoreCase(room.getType())) {
-                        if (room.getCreator() != null && room.getCreator().getId().equals(currentUser.getId())) {
-                            log.info("Restoring missing OWNER member for creator {} in DIRECT room {}", currentUser.getEmail(), roomId);
-                            ChatMember restored = ChatMember.builder()
-                                    .chatRoom(room)
-                                    .user(currentUser)
-                                    .role("OWNER")
-                                    .build();
-                            return chatMemberRepository.save(restored);
-                        }
-                        log.warn("Blocked unauthorized attempt to enter DIRECT room {} by user {}", roomId, currentUser.getEmail());
-                        throw new ResourceNotFoundException("Bạn không phải thành viên của cuộc trò chuyện 1-1 này.");
-                    }
-                    ChatMember newMember = ChatMember.builder()
-                            .chatRoom(room)
-                            .user(currentUser)
-                            .role("MEMBER")
-                            .build();
-                    return chatMemberRepository.save(newMember);
-                });
+        ChatMember member = requireRoomMemberOrCreator(
+                room,
+                currentUser,
+                "Bạn không phải thành viên của phòng chat này."
+        );
 
         List<ChatMessage> messages = chatMessageRepository.findByChatRoomIdOrderByCreatedAtAsc(roomId);
 
@@ -282,33 +264,18 @@ public class ChatService {
         ChatRoom room = chatRoomRepository.findById(roomId)
                 .orElseThrow(() -> new ResourceNotFoundException("Phòng chat không tồn tại: " + roomId));
 
-        // Đảm bảo là thành viên phòng
-        ChatMember member = chatMemberRepository.findByChatRoomIdAndUserId(roomId, currentUser.getId())
-                .orElseGet(() -> {
-                    if ("DIRECT".equalsIgnoreCase(room.getType())) {
-                        if (room.getCreator() != null && room.getCreator().getId().equals(currentUser.getId())) {
-                            log.info("Restoring missing OWNER member for creator {} in DIRECT room {}", currentUser.getEmail(), roomId);
-                            ChatMember restored = ChatMember.builder()
-                                    .chatRoom(room)
-                                    .user(currentUser)
-                                    .role("OWNER")
-                                    .build();
-                            return chatMemberRepository.save(restored);
-                        }
-                        log.warn("Blocked unauthorized attempt to send to DIRECT room {} by user {}", roomId, currentUser.getEmail());
-                        throw new ResourceNotFoundException("Bạn không thể gửi tin nhắn vào cuộc trò chuyện 1-1 của người khác.");
-                    }
-                    ChatMember newMember = ChatMember.builder()
-                            .chatRoom(room)
-                            .user(currentUser)
-                            .role("MEMBER")
-                            .build();
-                    return chatMemberRepository.save(newMember);
-                });
+        ChatMember member = requireRoomMemberOrCreator(
+                room,
+                currentUser,
+                "Bạn không thể gửi tin nhắn vào phòng chat mà bạn không phải thành viên."
+        );
 
-        String msgType = request.getMessageType() != null && !request.getMessageType().isBlank()
-                ? request.getMessageType().toUpperCase()
-                : "TEXT";
+        String msgType = clampString(
+                request.getMessageType() != null && !request.getMessageType().isBlank()
+                        ? request.getMessageType().toUpperCase()
+                        : "TEXT",
+                30
+        );
 
         ChatMessage message = ChatMessage.builder()
                 .chatRoom(room)
@@ -708,7 +675,7 @@ public class ChatService {
 
         // Tạo phòng chat nhóm gắn với chuyến đi
         ChatRoom groupRoom = ChatRoom.builder()
-                .name("Nhóm chuyến đi: " + itinerary.getTitle())
+                .name(clampString("Nhóm chuyến đi: " + itinerary.getTitle(), 100))
                 .type("GROUP")
                 .itinerary(itinerary)
                 .creator(itinerary.getCreator() != null ? itinerary.getCreator() : currentUser)
@@ -987,7 +954,7 @@ public class ChatService {
                 : "Nhóm thảo luận mới";
 
         ChatRoom newRoom = ChatRoom.builder()
-                .name(roomName)
+                .name(clampString(roomName, 100))
                 .type("GROUP")
                 .creator(currentUser)
                 .build();
@@ -1257,34 +1224,40 @@ public class ChatService {
         return total;
     }
 
+    private String clampString(String value, int maxLength) {
+        if (value == null) return null;
+        String trimmed = value.trim();
+        return trimmed.length() > maxLength ? trimmed.substring(0, maxLength) : trimmed;
+    }
+
+    private ChatMember requireRoomMemberOrCreator(ChatRoom room, User currentUser, String deniedMsg) {
+        return chatMemberRepository.findByChatRoomIdAndUserId(room.getId(), currentUser.getId())
+                .orElseGet(() -> {
+                    if (room.getCreator() != null && room.getCreator().getId().equals(currentUser.getId())) {
+                        log.info("Restoring missing OWNER member for creator {} in room {}", currentUser.getEmail(), room.getId());
+                        ChatMember restored = ChatMember.builder()
+                                .chatRoom(room)
+                                .user(currentUser)
+                                .role("OWNER")
+                                .build();
+                        return chatMemberRepository.save(restored);
+                    }
+                    log.warn("Blocked unauthorized access to room {} by user {}", room.getId(), currentUser.getEmail());
+                    throw new ResourceNotFoundException(deniedMsg);
+                });
+    }
+
     @Transactional
     public Long markRoomAsRead(Long roomId, User currentUser) {
         log.info("User {} marking room {} as read", currentUser.getEmail(), roomId);
         ChatRoom room = chatRoomRepository.findById(roomId)
                 .orElseThrow(() -> new ResourceNotFoundException("Phòng chat không tồn tại: " + roomId));
 
-        ChatMember member = chatMemberRepository.findByChatRoomIdAndUserId(roomId, currentUser.getId())
-                .orElseGet(() -> {
-                    if ("DIRECT".equalsIgnoreCase(room.getType())) {
-                        if (room.getCreator() != null && room.getCreator().getId().equals(currentUser.getId())) {
-                            log.info("Restoring missing OWNER member for creator {} in DIRECT room {}", currentUser.getEmail(), roomId);
-                            ChatMember restored = ChatMember.builder()
-                                    .chatRoom(room)
-                                    .user(currentUser)
-                                    .role("OWNER")
-                                    .build();
-                            return chatMemberRepository.save(restored);
-                        }
-                        log.warn("Blocked unauthorized attempt to mark read in DIRECT room {} by user {}", roomId, currentUser.getEmail());
-                        throw new ResourceNotFoundException("Bạn không phải thành viên của cuộc trò chuyện 1-1 này.");
-                    }
-                    ChatMember newMember = ChatMember.builder()
-                            .chatRoom(room)
-                            .user(currentUser)
-                            .role("MEMBER")
-                            .build();
-                    return chatMemberRepository.save(newMember);
-                });
+        ChatMember member = requireRoomMemberOrCreator(
+                room,
+                currentUser,
+                "Bạn không phải thành viên của phòng chat này."
+        );
 
         List<ChatMessage> messages = chatMessageRepository.findByChatRoomIdOrderByCreatedAtAsc(roomId);
         if (messages.isEmpty()) {

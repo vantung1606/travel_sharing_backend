@@ -287,15 +287,15 @@ public class ItineraryService {
 
         boolean moderationOnly = !isOwner && !isAdmin;
         if (isOwner || isAdmin) {
-            if (request.getTitle() != null && !request.getTitle().isBlank()) itinerary.setTitle(request.getTitle().trim());
-            if (request.getDestination() != null && !request.getDestination().isBlank()) itinerary.setDestination(request.getDestination().trim());
+            if (request.getTitle() != null && !request.getTitle().isBlank()) itinerary.setTitle(clampString(request.getTitle(), 200));
+            if (request.getDestination() != null && !request.getDestination().isBlank()) itinerary.setDestination(clampString(request.getDestination(), 150));
             if (request.getStartDate() != null) itinerary.setStartDate(request.getStartDate());
             if (request.getEndDate() != null) itinerary.setEndDate(request.getEndDate());
             if (request.getBudgetTotal() != null) itinerary.setBudgetTotal(request.getBudgetTotal());
-            if (request.getCoverImageUrl() != null) itinerary.setCoverImageUrl(request.getCoverImageUrl());
-            if (request.getGroupType() != null) itinerary.setGroupType(request.getGroupType());
-            if (request.getTravelStyle() != null) itinerary.setTravelStyle(request.getTravelStyle());
-            if (request.getStatus() != null) itinerary.setStatus(request.getStatus());
+            if (request.getCoverImageUrl() != null) itinerary.setCoverImageUrl(clampString(request.getCoverImageUrl(), 500));
+            if (request.getGroupType() != null) itinerary.setGroupType(clampString(request.getGroupType(), 50));
+            if (request.getTravelStyle() != null) itinerary.setTravelStyle(clampString(request.getTravelStyle(), 100));
+            if (request.getStatus() != null) itinerary.setStatus(clampString(request.getStatus(), 30));
             if (request.getIsPublic() != null) itinerary.setIsPublic(request.getIsPublic());
         } else {
             requireCanViewPrivateItinerary(itinerary, email);
@@ -423,16 +423,16 @@ public class ItineraryService {
 
         ItineraryDetail detail = ItineraryDetail.builder()
                 .itinerary(itinerary)
-                .locationName(dto.getLocationName())
-                .locationAddress(dto.getLocationAddress())
-                .category(dto.getCategory())
+                .locationName(clampString(dto.getLocationName(), 150))
+                .locationAddress(clampString(dto.getLocationAddress(), 255))
+                .category(clampString(dto.getCategory(), 50))
                 .dayNumber(targetDay)
-                .dayTitle(dto.getDayTitle())
+                .dayTitle(clampString(dto.getDayTitle(), 150))
                 .visitOrder(targetVisitOrder)
                 .startTime(dto.getStartTime())
                 .estimatedCost(dto.getEstimatedCost())
                 .aiTip(dto.getAiTip())
-                .transitInfo(dto.getTransitInfo())
+                .transitInfo(clampString(dto.getTransitInfo(), 150))
                 .note(dto.getNote())
                 .build();
 
@@ -451,16 +451,16 @@ public class ItineraryService {
                 .orElseThrow(() -> new ResourceNotFoundException("Detail not found with id: " + detailId));
         requireCanEditItineraryDetails(detail.getItinerary(), email);
 
-        if (dto.getLocationName() != null) detail.setLocationName(dto.getLocationName());
-        if (dto.getLocationAddress() != null) detail.setLocationAddress(dto.getLocationAddress());
-        if (dto.getCategory() != null) detail.setCategory(dto.getCategory());
+        if (dto.getLocationName() != null) detail.setLocationName(clampString(dto.getLocationName(), 150));
+        if (dto.getLocationAddress() != null) detail.setLocationAddress(clampString(dto.getLocationAddress(), 255));
+        if (dto.getCategory() != null) detail.setCategory(clampString(dto.getCategory(), 50));
         if (dto.getDayNumber() != null) detail.setDayNumber(dto.getDayNumber());
-        if (dto.getDayTitle() != null) detail.setDayTitle(dto.getDayTitle());
+        if (dto.getDayTitle() != null) detail.setDayTitle(clampString(dto.getDayTitle(), 150));
         if (dto.getVisitOrder() != null) detail.setVisitOrder(dto.getVisitOrder());
         if (dto.getStartTime() != null) detail.setStartTime(dto.getStartTime());
         if (dto.getEstimatedCost() != null) detail.setEstimatedCost(dto.getEstimatedCost());
         if (dto.getAiTip() != null) detail.setAiTip(dto.getAiTip());
-        if (dto.getTransitInfo() != null) detail.setTransitInfo(dto.getTransitInfo());
+        if (dto.getTransitInfo() != null) detail.setTransitInfo(clampString(dto.getTransitInfo(), 150));
         if (dto.getNote() != null) detail.setNote(dto.getNote());
 
         ItineraryDetail saved = itineraryDetailRepository.save(detail);
@@ -531,7 +531,7 @@ public class ItineraryService {
         ItineraryMember member = ItineraryMember.builder()
                 .itinerary(itinerary)
                 .user(user)
-                .role(role != null ? role : "VIEWER")
+                .role(clampString(role != null ? role : "VIEWER", 30))
                 .build();
 
         ItineraryMember saved = itineraryMemberRepository.save(member);
@@ -587,9 +587,9 @@ public class ItineraryService {
                 .itinerary(itinerary)
                 .payer(payer)
                 .amount(dto.getAmount() != null ? dto.getAmount() : BigDecimal.ZERO)
-                .category(dto.getCategory() != null ? dto.getCategory() : "Khác")
-                .description(dto.getDescription())
-                .receiptImageUrl(dto.getReceiptImageUrl())
+                .category(clampString(dto.getCategory() != null ? dto.getCategory() : "Khác", 50))
+                .description(clampString(dto.getDescription(), 255))
+                .receiptImageUrl(clampString(dto.getReceiptImageUrl(), 500))
                 .build();
 
         ItineraryExpense saved = itineraryExpenseRepository.save(expense);
@@ -761,14 +761,17 @@ public class ItineraryService {
             throw new RuntimeException("Bạn là tác giả của lịch trình này nên không thể tự sao chép!");
         }
 
-        String clonedTitle = source.getTitle().startsWith("[Sao chép]")
-                ? source.getTitle()
-                : "[Sao chép] " + source.getTitle();
+        String clonedTitle = clampString(
+                source.getTitle().startsWith("[Sao chép]")
+                        ? source.getTitle()
+                        : "[Sao chép] " + source.getTitle(),
+                200
+        );
 
         Itinerary cloned = Itinerary.builder()
                 .creator(requester)
                 .title(clonedTitle)
-                .destination(source.getDestination())
+                .destination(clampString(source.getDestination(), 150))
                 .startDate(LocalDate.now().plusDays(7))
                 .endDate(LocalDate.now().plusDays(10))
                 .budgetTotal(source.getBudgetTotal())
@@ -889,16 +892,16 @@ public class ItineraryService {
 
         Itinerary itinerary = Itinerary.builder()
                 .creator(requester)
-                .title("Khám phá " + destination.replaceAll("(?i),\\s*Việt Nam$", "").trim() + " (" + daysCount + "N" + Math.max(1, daysCount - 1) + "Đ)")
-                .destination(destination)
+                .title(clampString("Khám phá " + destination.replaceAll("(?i),\\s*Việt Nam$", "").trim() + " (" + daysCount + "N" + Math.max(1, daysCount - 1) + "Đ)", 200))
+                .destination(clampString(destination, 150))
                 .startDate(startDate)
                 .endDate(endDate)
                 .budgetTotal(totalBudget)
-                .coverImageUrl(coverImage)
+                .coverImageUrl(clampString(coverImage, 500))
                 .isAiGenerated(true)
                 .status("ACTIVE")
                 .groupType("Cá nhân")
-                .travelStyle(styleLabel)
+                .travelStyle(clampString(styleLabel, 100))
                 .build();
 
         Itinerary saved = itineraryRepository.save(itinerary);

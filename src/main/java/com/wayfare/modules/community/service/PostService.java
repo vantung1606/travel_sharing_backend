@@ -87,6 +87,12 @@ public class PostService {
         this.userFollowRepository = userFollowRepository;
     }
 
+    private String clampString(String value, int maxLength) {
+        if (value == null) return null;
+        String trimmed = value.trim();
+        return trimmed.length() > maxLength ? trimmed.substring(0, maxLength) : trimmed;
+    }
+
     @Transactional(readOnly = true)
     public List<PostDto> getCommunityPosts(String category, String keyword, String currentUserEmail) {
         return getCommunityPosts(category, keyword, currentUserEmail, null);
@@ -338,16 +344,17 @@ public class PostService {
                 : (attachedPlace != null ? (attachedPlace.getCity() != null ? attachedPlace.getName() + ", " + attachedPlace.getCity() : attachedPlace.getName())
                 : (sharedOriginalPost != null ? sharedOriginalPost.getLocationTag() : "Việt Nam"));
 
+        String resolvedLocationTag = request.getLocationTag() != null && !request.getLocationTag().isBlank() ? request.getLocationTag() : defaultLocation;
         Post newPost = Post.builder()
                 .author(author)
-                .title(title)
+                .title(clampString(title, 200))
                 .content(request.getContent() != null ? request.getContent() : "")
-                .locationTag(request.getLocationTag() != null && !request.getLocationTag().isBlank() ? request.getLocationTag() : defaultLocation)
+                .locationTag(clampString(resolvedLocationTag, 150))
                 .images(imagesStr)
-                .videoUrl(request.getVideoUrl())
-                .visibility(request.getVisibility() != null && !request.getVisibility().isBlank() ? request.getVisibility() : "PUBLIC")
-                .category(postCategory)
-                .badgeText(aiResult.getBadgeText())
+                .videoUrl(clampString(request.getVideoUrl(), 500))
+                .visibility(clampString(request.getVisibility() != null && !request.getVisibility().isBlank() ? request.getVisibility() : "PUBLIC", 20))
+                .category(clampString(postCategory, 100))
+                .badgeText(clampString(aiResult.getBadgeText(), 100))
                 .itinerary(attachedItinerary)
                 .place(attachedPlace)
                 .sharedPost(sharedOriginalPost)
@@ -821,9 +828,9 @@ public class PostService {
         com.wayfare.entity.Report report = com.wayfare.entity.Report.builder()
                 .targetType("POST")
                 .targetId(post.getId())
-                .targetTitle(post.getTitle())
+                .targetTitle(clampString(post.getTitle(), 255))
                 .reporter(reporter)
-                .category(reportCategory)
+                .category(clampString(reportCategory, 150))
                 .reason(fullReason)
                 .description(request.getDetails() != null ? request.getDetails().trim() : null)
                 .status("PENDING")
@@ -901,14 +908,17 @@ public class PostService {
             throw new RuntimeException("Bạn là tác giả của lịch trình này nên không thể tự sao chép!");
         }
 
-        String clonedTitle = original.getTitle().startsWith("[Sao chép]")
-                ? original.getTitle()
-                : "[Sao chép] " + original.getTitle();
+        String clonedTitle = clampString(
+                original.getTitle().startsWith("[Sao chép]")
+                        ? original.getTitle()
+                        : "[Sao chép] " + original.getTitle(),
+                200
+        );
 
         Itinerary clone = Itinerary.builder()
                 .creator(user)
                 .title(clonedTitle)
-                .destination(original.getDestination())
+                .destination(clampString(original.getDestination(), 150))
                 .startDate(java.time.LocalDate.now().plusDays(7))
                 .endDate(java.time.LocalDate.now().plusDays(10))
                 .budgetTotal(original.getBudgetTotal())
@@ -1025,18 +1035,18 @@ public class PostService {
             imagesStr = post.getImages();
         }
 
-        post.setTitle(title);
+        post.setTitle(clampString(title, 200));
         post.setContent(request.getContent());
-        if (request.getLocationTag() != null) post.setLocationTag(request.getLocationTag());
+        if (request.getLocationTag() != null) post.setLocationTag(clampString(request.getLocationTag(), 150));
         post.setImages(imagesStr);
-        if (request.getVideoUrl() != null) post.setVideoUrl(request.getVideoUrl());
-        if (request.getVisibility() != null && !request.getVisibility().isBlank()) post.setVisibility(request.getVisibility());
+        if (request.getVideoUrl() != null) post.setVideoUrl(clampString(request.getVideoUrl(), 500));
+        if (request.getVisibility() != null && !request.getVisibility().isBlank()) post.setVisibility(clampString(request.getVisibility(), 20));
         if (request.getCommentLocked() != null) post.setCommentLocked(request.getCommentLocked());
-        post.setCategory(postCategory);
+        post.setCategory(clampString(postCategory, 100));
         post.setStatus(status);
         post.setAiSafetyScore(aiResult.getSafetyScore());
         post.setAiFlagReason(aiResult.getFlagReason() != null ? aiResult.getFlagReason() : aiResult.getAiAnalysis());
-        post.setBadgeText(aiResult.getBadgeText());
+        post.setBadgeText(clampString(aiResult.getBadgeText(), 100));
 
         if (request.getPlaceId() != null) {
             if (request.getPlaceId() <= 0) {

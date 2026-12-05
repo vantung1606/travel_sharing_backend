@@ -215,20 +215,20 @@ public class PlaceService {
         }
 
         Place place = Place.builder()
-                .name(request.getName().trim())
+                .name(clampString(request.getName(), 150))
                 .description(request.getDescription())
-                .address(request.getAddress())
-                .city(request.getCity())
+                .address(clampString(request.getAddress(), 255))
+                .city(clampString(request.getCity(), 100))
                 .latitude(lat)
                 .longitude(lng)
                 .ticketPrice(request.getTicketPrice() != null ? request.getTicketPrice() : BigDecimal.ZERO)
-                .priceRange(request.getPriceRange())
-                .openHours(request.getOpenHours())
-                .phoneNumber(request.getPhoneNumber())
-                .categoryName(request.getCategoryName() != null ? request.getCategoryName() : "Tọa độ bản địa")
-                .amenities(request.getAmenities())
+                .priceRange(clampString(request.getPriceRange(), 100))
+                .openHours(clampString(request.getOpenHours(), 100))
+                .phoneNumber(clampString(request.getPhoneNumber(), 50))
+                .categoryName(clampString(request.getCategoryName() != null ? request.getCategoryName() : "Tọa độ bản địa", 100))
+                .amenities(clampString(request.getAmenities(), 500))
                 .coverImageUrl(request.getCoverImageUrl() != null && !request.getCoverImageUrl().isBlank()
-                        ? request.getCoverImageUrl().trim()
+                        ? clampString(request.getCoverImageUrl(), 500)
                         : null)
                 .owner(owner)
                 .averageRating(BigDecimal.valueOf(5.0))
@@ -245,7 +245,7 @@ public class PlaceService {
                 if (imgUrl != null && !imgUrl.isBlank()) {
                     PlaceImage pi = PlaceImage.builder()
                             .place(saved)
-                            .imageUrl(imgUrl.trim())
+                            .imageUrl(clampString(imgUrl, 500))
                             .isPrimary(false)
                             .build();
                     placeImageRepository.save(pi);
@@ -399,7 +399,7 @@ public class PlaceService {
         log.info("Updating status of place ID: {} to {}", id, status);
         Place place = placeRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy địa điểm với ID: " + id));
-        place.setStatus(status);
+        place.setStatus(clampString(status, 30));
         return toDto(placeRepository.save(place));
     }
 
@@ -415,16 +415,16 @@ public class PlaceService {
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy địa điểm với ID: " + id));
 
         if (request.getName() != null && !request.getName().isBlank()) {
-            place.setName(request.getName().trim());
+            place.setName(clampString(request.getName(), 150));
         }
         if (request.getDescription() != null) {
             place.setDescription(request.getDescription().trim());
         }
         if (request.getAddress() != null && !request.getAddress().isBlank()) {
-            place.setAddress(request.getAddress().trim());
+            place.setAddress(clampString(request.getAddress(), 255));
         }
         if (request.getCity() != null && !request.getCity().isBlank()) {
-            place.setCity(request.getCity().trim());
+            place.setCity(clampString(request.getCity(), 100));
         }
         if (request.getLatitude() != null) {
             place.setLatitude(request.getLatitude());
@@ -447,25 +447,25 @@ public class PlaceService {
             place.setTicketPrice(request.getTicketPrice());
         }
         if (request.getPriceRange() != null) {
-            place.setPriceRange(request.getPriceRange().trim());
+            place.setPriceRange(clampString(request.getPriceRange(), 100));
         }
         if (request.getOpenHours() != null) {
-            place.setOpenHours(request.getOpenHours().trim());
+            place.setOpenHours(clampString(request.getOpenHours(), 100));
         }
         if (request.getPhoneNumber() != null) {
-            place.setPhoneNumber(request.getPhoneNumber().trim());
+            place.setPhoneNumber(clampString(request.getPhoneNumber(), 50));
         }
         if (request.getCategoryName() != null) {
-            place.setCategoryName(request.getCategoryName().trim());
+            place.setCategoryName(clampString(request.getCategoryName(), 100));
         }
         if (request.getAmenities() != null) {
-            place.setAmenities(request.getAmenities().trim());
+            place.setAmenities(clampString(request.getAmenities(), 500));
         }
         if (request.getCoverImageUrl() != null && !request.getCoverImageUrl().isBlank()) {
-            place.setCoverImageUrl(request.getCoverImageUrl().trim());
+            place.setCoverImageUrl(clampString(request.getCoverImageUrl(), 500));
         }
         if (request.getStatus() != null && !request.getStatus().isBlank()) {
-            place.setStatus(request.getStatus().trim());
+            place.setStatus(clampString(request.getStatus(), 30));
         }
         if (request.getIsVerifiedHost() != null) {
             place.setIsVerifiedHost(request.getIsVerifiedHost());
@@ -518,16 +518,16 @@ public class PlaceService {
         Place place = placeRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy địa điểm với ID: " + id));
 
-        if (userEmail != null && !userEmail.isBlank()) {
-            User user = userRepository.findByEmail(userEmail).orElse(null);
-            if (user != null) {
-                boolean isAdmin = user.getRoles() != null && user.getRoles().stream()
-                        .anyMatch(r -> r.getName().equalsIgnoreCase("ROLE_ADMIN"));
-                boolean isOwner = place.getOwner() != null && place.getOwner().getId().equals(user.getId());
-                if (!isAdmin && !isOwner) {
-                    throw new IllegalArgumentException("Bạn không có quyền xóa địa điểm này");
-                }
-            }
+        if (userEmail == null || userEmail.isBlank()) {
+            throw new org.springframework.security.access.AccessDeniedException("Vui lòng đăng nhập để xóa địa điểm này");
+        }
+        User user = userRepository.findByEmail(userEmail.trim())
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy người dùng: " + userEmail));
+        boolean isAdmin = user.getRoles() != null && user.getRoles().stream()
+                .anyMatch(r -> r.getName().equalsIgnoreCase("ROLE_ADMIN"));
+        boolean isOwner = place.getOwner() != null && place.getOwner().getId().equals(user.getId());
+        if (!isAdmin && !isOwner) {
+            throw new org.springframework.security.access.AccessDeniedException("Bạn không có quyền xóa địa điểm này");
         }
 
         // Unlink and cascade delete dependent foreign key references to prevent DataIntegrityViolationException
@@ -538,6 +538,12 @@ public class PlaceService {
 
         placeRepository.delete(place);
         log.info("Successfully deleted place ID: {}", id);
+    }
+
+    private String clampString(String value, int maxLength) {
+        if (value == null) return null;
+        String trimmed = value.trim();
+        return trimmed.length() > maxLength ? trimmed.substring(0, maxLength) : trimmed;
     }
 
     public PlaceDto toDto(Place place) {

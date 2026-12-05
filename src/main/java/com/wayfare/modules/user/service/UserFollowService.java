@@ -293,38 +293,52 @@ public class UserFollowService {
         }
 
         if (request.getFullName() != null && !request.getFullName().trim().isEmpty()) {
-            targetUser.setFullName(request.getFullName().trim());
+            targetUser.setFullName(clampString(request.getFullName(), 100));
         }
         if (request.getHandle() != null && !request.getHandle().trim().isEmpty()) {
             String cleanHandle = request.getHandle().trim();
             if (!cleanHandle.startsWith("@")) cleanHandle = "@" + cleanHandle;
+            cleanHandle = clampString(cleanHandle, 50);
+            String finalHandle = cleanHandle;
+            Long targetUserId = targetUser.getId();
+            userRepository.findByHandleIgnoreCase(finalHandle).ifPresent(existing -> {
+                if (!existing.getId().equals(targetUserId)) {
+                    throw new IllegalArgumentException("Handle " + finalHandle + " đã được sử dụng bởi thành viên khác!");
+                }
+            });
             targetUser.setHandle(cleanHandle);
         }
         if (request.getBio() != null) {
-            targetUser.setBio(request.getBio().trim());
+            targetUser.setBio(clampString(request.getBio(), 500));
         }
         if (request.getAvatarUrl() != null && !request.getAvatarUrl().trim().isEmpty()) {
-            targetUser.setAvatarUrl(request.getAvatarUrl().trim());
+            targetUser.setAvatarUrl(clampString(request.getAvatarUrl(), 500));
         }
         if (request.getCoverImageUrl() != null && !request.getCoverImageUrl().trim().isEmpty()) {
-            targetUser.setCoverImageUrl(request.getCoverImageUrl().trim());
+            targetUser.setCoverImageUrl(clampString(request.getCoverImageUrl(), 500));
         }
         if (request.getPhoneNumber() != null) {
-            targetUser.setPhoneNumber(request.getPhoneNumber().trim());
+            targetUser.setPhoneNumber(clampString(request.getPhoneNumber(), 20));
         }
         if (request.getAddress() != null) {
-            targetUser.setAddress(request.getAddress().trim());
+            targetUser.setAddress(clampString(request.getAddress(), 255));
         }
         if (request.getTravelStyle() != null && !request.getTravelStyle().trim().isEmpty()) {
-            targetUser.setTravelStyle(request.getTravelStyle().trim());
+            targetUser.setTravelStyle(clampString(request.getTravelStyle(), 100));
         }
         if (request.getBudgetPreference() != null && !request.getBudgetPreference().trim().isEmpty()) {
-            targetUser.setBudgetPreference(request.getBudgetPreference().trim());
+            targetUser.setBudgetPreference(clampString(request.getBudgetPreference(), 50));
         }
 
         userRepository.save(targetUser);
         log.info("Successfully updated profile for user ID {}", targetUser.getId());
         return getUserProfile(targetUser.getId(), targetUser.getEmail());
+    }
+
+    private String clampString(String value, int maxLength) {
+        if (value == null) return null;
+        String trimmed = value.trim();
+        return trimmed.length() > maxLength ? trimmed.substring(0, maxLength) : trimmed;
     }
 
     @Transactional
