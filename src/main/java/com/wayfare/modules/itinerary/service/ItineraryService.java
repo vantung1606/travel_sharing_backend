@@ -177,10 +177,25 @@ public class ItineraryService {
         return dto;
     }
 
+    private static final BigDecimal MAX_DECIMAL_12_2 = new BigDecimal("9999999999.99");
+
     private String clampString(String value, int maxLength) {
         if (value == null) return null;
         String trimmed = value.trim();
         return trimmed.length() > maxLength ? trimmed.substring(0, maxLength) : trimmed;
+    }
+
+    private BigDecimal clampCost(BigDecimal value) {
+        if (value == null) return null;
+        if (value.compareTo(BigDecimal.ZERO) < 0) {
+            log.warn("Negative cost value '{}' clamped to 0", value);
+            return BigDecimal.ZERO;
+        }
+        if (value.compareTo(MAX_DECIMAL_12_2) > 0) {
+            log.warn("Cost value '{}' exceeds DECIMAL(12,2) limit, clamped to {}", value, MAX_DECIMAL_12_2);
+            return MAX_DECIMAL_12_2;
+        }
+        return value.setScale(2, RoundingMode.HALF_UP);
     }
 
     @Transactional
@@ -201,7 +216,7 @@ public class ItineraryService {
                 .destination(clampString(request.getDestination() != null ? request.getDestination() : "Việt Nam", 150))
                 .startDate(request.getStartDate())
                 .endDate(request.getEndDate())
-                .budgetTotal(request.getBudgetTotal() != null ? request.getBudgetTotal() : BigDecimal.valueOf(5000000))
+                .budgetTotal(clampCost(request.getBudgetTotal() != null ? request.getBudgetTotal() : BigDecimal.valueOf(5000000)))
                 .coverImageUrl(clampString(request.getCoverImageUrl(), 500))
                 .isAiGenerated(Boolean.TRUE.equals(request.getIsAiGenerated()))
                 .isPublic(request.getIsPublic() != null ? request.getIsPublic() : true)
@@ -232,7 +247,7 @@ public class ItineraryService {
                         .dayTitle(clampString(d.getDayTitle(), 150))
                         .visitOrder(d.getVisitOrder() != null ? d.getVisitOrder() : 1)
                         .startTime(d.getStartTime())
-                        .estimatedCost(d.getEstimatedCost())
+                        .estimatedCost(clampCost(d.getEstimatedCost()))
                         .aiTip(d.getAiTip())
                         .transitInfo(clampString(d.getTransitInfo(), 150))
                         .note(d.getNote())
@@ -293,7 +308,7 @@ public class ItineraryService {
             if (request.getDestination() != null && !request.getDestination().isBlank()) itinerary.setDestination(clampString(request.getDestination(), 150));
             if (request.getStartDate() != null) itinerary.setStartDate(request.getStartDate());
             if (request.getEndDate() != null) itinerary.setEndDate(request.getEndDate());
-            if (request.getBudgetTotal() != null) itinerary.setBudgetTotal(request.getBudgetTotal());
+            if (request.getBudgetTotal() != null) itinerary.setBudgetTotal(clampCost(request.getBudgetTotal()));
             if (request.getCoverImageUrl() != null) itinerary.setCoverImageUrl(clampString(request.getCoverImageUrl(), 500));
             if (request.getGroupType() != null) itinerary.setGroupType(clampString(request.getGroupType(), 50));
             if (request.getTravelStyle() != null) itinerary.setTravelStyle(clampString(request.getTravelStyle(), 100));
@@ -432,7 +447,7 @@ public class ItineraryService {
                 .dayTitle(clampString(dto.getDayTitle(), 150))
                 .visitOrder(targetVisitOrder)
                 .startTime(dto.getStartTime())
-                .estimatedCost(dto.getEstimatedCost())
+                .estimatedCost(clampCost(dto.getEstimatedCost()))
                 .aiTip(dto.getAiTip())
                 .transitInfo(clampString(dto.getTransitInfo(), 150))
                 .note(dto.getNote())
@@ -460,7 +475,7 @@ public class ItineraryService {
         if (dto.getDayTitle() != null) detail.setDayTitle(clampString(dto.getDayTitle(), 150));
         if (dto.getVisitOrder() != null) detail.setVisitOrder(dto.getVisitOrder());
         if (dto.getStartTime() != null) detail.setStartTime(dto.getStartTime());
-        if (dto.getEstimatedCost() != null) detail.setEstimatedCost(dto.getEstimatedCost());
+        if (dto.getEstimatedCost() != null) detail.setEstimatedCost(clampCost(dto.getEstimatedCost()));
         if (dto.getAiTip() != null) detail.setAiTip(dto.getAiTip());
         if (dto.getTransitInfo() != null) detail.setTransitInfo(clampString(dto.getTransitInfo(), 150));
         if (dto.getNote() != null) detail.setNote(dto.getNote());
