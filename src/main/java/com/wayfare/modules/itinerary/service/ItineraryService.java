@@ -421,6 +421,26 @@ public class ItineraryService {
         log.info("Successfully deleted itinerary id: {}", id);
     }
 
+    private void ensureNoTimeConflict(Long itineraryId, int dayNumber, java.time.LocalTime startTime, Long excludeDetailId) {
+        if (itineraryId == null || startTime == null) return;
+        List<ItineraryDetail> existing = itineraryDetailRepository.findByItineraryIdOrderByDayNumberAscVisitOrderAsc(itineraryId);
+        for (ItineraryDetail d : existing) {
+            if (excludeDetailId != null && excludeDetailId.equals(d.getId())) continue;
+            if (d.getDayNumber() == null || d.getDayNumber() != dayNumber) continue;
+            if (d.getStartTime() == null) continue;
+            if (d.getStartTime().getHour() == startTime.getHour()
+                    && d.getStartTime().getMinute() == startTime.getMinute()) {
+                String existingName = d.getLocationName() != null && !d.getLocationName().isBlank()
+                        ? d.getLocationName() : "Điểm dừng đã có";
+                String msg = String.format(
+                        "Khung giờ %02d:%02d của Ngày %d đã có hoạt động \"%s\". Vui lòng chọn khung giờ khác.",
+                        startTime.getHour(), startTime.getMinute(), dayNumber, existingName);
+                log.warn("Time conflict detected in itinerary {}: {}", itineraryId, msg);
+                throw new IllegalArgumentException(msg);
+            }
+        }
+    }
+
     @Transactional
     public ItineraryDetailDto addDetail(Long itineraryId, ItineraryDetailDto dto, String email) {
         log.info("Adding detail stop to itinerary id: {} by user: {}", itineraryId, email);
@@ -429,6 +449,7 @@ public class ItineraryService {
         requireCanEditItineraryDetails(itinerary, email);
 
         int targetDay = (dto.getDayNumber() != null && dto.getDayNumber() > 0) ? dto.getDayNumber() : 1;
+        ensureNoTimeConflict(itineraryId, targetDay, dto.getStartTime(), null);
         int targetVisitOrder = (dto.getVisitOrder() != null && dto.getVisitOrder() > 0)
                 ? dto.getVisitOrder()
                 : itineraryDetailRepository.findByItineraryIdOrderByDayNumberAscVisitOrderAsc(itineraryId)
@@ -467,6 +488,14 @@ public class ItineraryService {
         ItineraryDetail detail = itineraryDetailRepository.findById(detailId)
                 .orElseThrow(() -> new ResourceNotFoundException("Detail not found with id: " + detailId));
         requireCanEditItineraryDetails(detail.getItinerary(), email);
+
+        if (dto.getDayNumber() != null || dto.getStartTime() != null) {
+            int nextDay = (dto.getDayNumber() != null && dto.getDayNumber() > 0)
+                    ? dto.getDayNumber()
+                    : (detail.getDayNumber() != null ? detail.getDayNumber() : 1);
+            java.time.LocalTime nextTime = dto.getStartTime() != null ? dto.getStartTime() : detail.getStartTime();
+            ensureNoTimeConflict(detail.getItinerary() != null ? detail.getItinerary().getId() : null, nextDay, nextTime, detailId);
+        }
 
         if (dto.getLocationName() != null) detail.setLocationName(clampString(dto.getLocationName(), 150));
         if (dto.getLocationAddress() != null) detail.setLocationAddress(clampString(dto.getLocationAddress(), 255));
