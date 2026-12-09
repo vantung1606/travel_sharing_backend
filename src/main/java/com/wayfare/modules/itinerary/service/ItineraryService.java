@@ -859,11 +859,6 @@ public class ItineraryService {
         User requester = getUserByEmail(requesterEmail);
         requireCanViewPrivateItinerary(source, requesterEmail);
 
-        if (source.getCreator() != null && source.getCreator().getId().equals(requester.getId())) {
-            log.warn("User {} attempted to clone their own itinerary id: {}", requesterEmail, sourceId);
-            throw new RuntimeException("Bạn là tác giả của lịch trình này nên không thể tự sao chép!");
-        }
-
         ItineraryDto dto = cloneItineraryContent(source, requester);
 
         try {

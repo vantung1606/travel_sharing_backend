@@ -210,6 +210,22 @@ class ItineraryAuditFixTest {
     }
 
     @Test
+    void cloneOwnItineraryCreatesPrivateCopy() {
+        User owner = user(1, "owner@example.invalid");
+        Itinerary source = publicTrip(owner);
+        when(itineraryRepository.findById(15L)).thenReturn(Optional.of(source));
+        when(userRepository.findByEmail("owner@example.invalid")).thenReturn(Optional.of(owner));
+        when(itineraryDetailRepository.findByItineraryOrderByDayNumberAscVisitOrderAsc(source)).thenReturn(List.of());
+
+        ItineraryDto cloned = itineraryService.cloneItinerary(15L, "owner@example.invalid");
+
+        assertNotNull(cloned.getId());
+        assertTrue(cloned.getTitle().startsWith("[Sao chép]"));
+        assertFalse(Boolean.TRUE.equals(cloned.getIsPublic()));
+        assertEquals(owner.getId(), cloned.getCreatorId());
+    }
+
+    @Test
     void lg01_cloneWithoutDatesUsesMaxDetailDay() {
         User owner = user(1, "owner@example.invalid");
         User cloner = user(2, "cloner@example.invalid");

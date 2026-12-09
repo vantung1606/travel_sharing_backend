@@ -55,7 +55,10 @@ public class SecurityConfig {
                 // Public read-only endpoints for visitors
                 .requestMatchers(HttpMethod.GET, "/api/places/**").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/posts/**").permitAll()
-                .requestMatchers(HttpMethod.GET, "/api/itineraries/**").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/itineraries/all").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/itineraries/{id}").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/itineraries/{id}/**").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/itineraries").authenticated()
                 .requestMatchers(HttpMethod.GET, "/api/comments/**").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/users/*/profile").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/users/*/following").permitAll()

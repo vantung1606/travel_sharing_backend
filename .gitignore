@@ -17,5 +17,8 @@ target/
 *.iml
 .DS_Store
 
+# Understand-Anything local cache
+.ua/
+
 # Local media uploads
 uploads/

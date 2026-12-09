@@ -37,6 +37,16 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(org.springframework.security.access.AccessDeniedException.class)
     public ResponseEntity<ApiResponse<Void>> handleAccessDeniedException(
             org.springframework.security.access.AccessDeniedException ex) {
+        org.springframework.security.core.Authentication auth =
+                org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+        boolean anonymous = auth == null
+                || !auth.isAuthenticated()
+                || "anonymousUser".equals(auth.getName());
+        if (anonymous) {
+            log.warn("Unauthenticated access denied: {}", ex.getMessage());
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(ApiResponse.error("Vui lòng đăng nhập để thực hiện thao tác này!"));
+        }
         log.warn("Access Denied: {}", ex.getMessage());
         return ResponseEntity.status(HttpStatus.FORBIDDEN)
                 .body(ApiResponse.error("Bạn không có quyền thực hiện hành động này"));
@@ -52,9 +62,15 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(ResourceNotFoundException.class)
     public ResponseEntity<ApiResponse<Void>> handleResourceNotFoundException(ResourceNotFoundException ex) {
-        log.warn("Resource Not Found: {}", ex.getMessage());
+        String message = ex.getMessage() != null ? ex.getMessage() : "";
+        if (message.contains("Vui lòng đăng nhập") || message.contains("đăng nhập để")) {
+            log.warn("Unauthenticated request: {}", message);
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(ApiResponse.error(message));
+        }
+        log.warn("Resource Not Found: {}", message);
         return ResponseEntity.status(HttpStatus.NOT_FOUND)
-                .body(ApiResponse.error(ex.getMessage()));
+                .body(ApiResponse.error(message));
     }
 
     @ExceptionHandler(org.springframework.web.server.ResponseStatusException.class)
