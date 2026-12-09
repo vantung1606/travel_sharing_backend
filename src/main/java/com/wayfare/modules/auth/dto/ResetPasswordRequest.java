@@ -22,6 +22,6 @@ public class ResetPasswordRequest {
     private String resetToken;
 
     @NotBlank(message = "Mật khẩu mới không được để trống")
-    @Size(min = 6, message = "Mật khẩu phải từ 6 ký tự trở lên")
+    @Size(min = 6, max = 100, message = "Mật khẩu phải có tối thiểu 6 ký tự")
     private String newPassword;
 }

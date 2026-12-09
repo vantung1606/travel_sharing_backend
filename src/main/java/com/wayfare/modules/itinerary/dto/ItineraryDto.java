@@ -27,6 +27,7 @@ public class ItineraryDto {
     private LocalDate endDate;
     private Integer durationDays;
     private BigDecimal budgetTotal;
+    private Integer participantCount;
     private String coverImageUrl;
     private Boolean isAiGenerated;
     private Boolean isPublic;

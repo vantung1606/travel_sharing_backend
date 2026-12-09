@@ -44,6 +44,7 @@ public class SavedPlaceService {
         User user = requireUser(email);
         return savedPlaceRepository.findAllByUserIdWithPlace(user.getId())
                 .stream()
+                .filter(sp -> sp.getPlace() != null && "ACTIVE".equalsIgnoreCase(sp.getPlace().getStatus()))
                 .map(sp -> placeService.toDto(sp.getPlace()))
                 .collect(Collectors.toList());
     }
@@ -53,6 +54,10 @@ public class SavedPlaceService {
         User user = requireUser(email);
         Place place = placeRepository.findById(placeId)
                 .orElseThrow(() -> new ResourceNotFoundException("Địa điểm không tồn tại với ID: " + placeId));
+        if (!"ACTIVE".equalsIgnoreCase(place.getStatus())) {
+            throw new org.springframework.security.access.AccessDeniedException(
+                    "Chỉ được lưu địa điểm đã được công khai.");
+        }
         if (savedPlaceRepository.existsByUserIdAndPlaceId(user.getId(), placeId)) {
             log.info("Place {} already saved by user {} — skip duplicate", placeId, email);
             return;

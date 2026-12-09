@@ -71,6 +71,11 @@ public class PostDto {
     private Long sharedPostId;
     private PostDto sharedPost;
 
+    /** Persisted tag payload. */
+    private List<Long> taggedUserIds;
+    /** Resolved tag cards for clients: id, fullName, handle, avatar. */
+    private List<java.util.Map<String, Object>> taggedUsers;
+
     public java.util.Map<String, Object> getAuthor() {
         java.util.Map<String, Object> authorMap = new java.util.HashMap<>();
         authorMap.put("id", authorId != null ? authorId : 1L);

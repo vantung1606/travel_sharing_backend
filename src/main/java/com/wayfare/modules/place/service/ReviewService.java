@@ -31,6 +31,11 @@ public class ReviewService {
     @Transactional(readOnly = true)
     public List<ReviewDto> getReviewsByPlaceId(Long placeId) {
         log.info("Fetching reviews for place ID: {}", placeId);
+        Place place = placeRepository.findById(placeId)
+                .orElseThrow(() -> new ResourceNotFoundException("Địa điểm không tồn tại với ID: " + placeId));
+        if (!"ACTIVE".equalsIgnoreCase(place.getStatus())) {
+            throw new ResourceNotFoundException("Địa điểm không tồn tại với ID: " + placeId);
+        }
         return reviewRepository.findByPlaceIdOrderByCreatedAtDesc(placeId)
                 .stream()
                 .map(this::toDto)
@@ -43,6 +48,11 @@ public class ReviewService {
 
         Place place = placeRepository.findById(placeId)
                 .orElseThrow(() -> new ResourceNotFoundException("Địa điểm không tồn tại với ID: " + placeId));
+
+        if (!"ACTIVE".equalsIgnoreCase(place.getStatus())) {
+            throw new org.springframework.security.access.AccessDeniedException(
+                    "Chỉ được đánh giá địa điểm đã được công khai.");
+        }
 
         if (userEmail == null || userEmail.isBlank()) {
             throw new ResourceNotFoundException("Vui lòng đăng nhập để đánh giá địa điểm");

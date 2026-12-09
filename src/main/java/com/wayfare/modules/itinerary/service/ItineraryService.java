@@ -1,5 +1,6 @@
 package com.wayfare.modules.itinerary.service;
 
+import com.wayfare.common.dto.PagedResponse;
 import com.wayfare.modules.itinerary.dto.ItineraryMemberDto;
 import com.wayfare.modules.itinerary.dto.BudgetSummaryDto;
 import com.wayfare.modules.itinerary.dto.ItineraryDto;
@@ -21,6 +22,10 @@ import com.wayfare.repository.UserRepository;
 import com.wayfare.repository.PlaceRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.security.core.Authentication;
@@ -78,11 +83,12 @@ public class ItineraryService {
             return b.getCreatedAt().compareTo(a.getCreatedAt());
         });
         return list.stream().map(i -> {
-            ItineraryDto dto = mapToSummaryDto(i);
+            ItineraryDto dto = mapToSummaryDto(i, true);
             List<ItineraryDetail> details = itineraryDetailRepository.findByItineraryOrderByDayNumberAscVisitOrderAsc(i);
             dto.setDetails(details.stream().map(this::mapDetailToDto).collect(Collectors.toList()));
             List<ItineraryMember> itMembers = itineraryMemberRepository.findByItinerary(i);
-            dto.setMembers(itMembers.stream().map(this::mapMemberToDto).collect(Collectors.toList()));
+            dto.setMembers(itMembers.stream().map(m -> mapMemberToDto(m, true)).collect(Collectors.toList()));
+            dto.setParticipantCount(resolveParticipantCount(i, itMembers));
             return dto;
         }).collect(Collectors.toList());
     }
@@ -97,9 +103,7 @@ public class ItineraryService {
         log.info("Fetching itineraries: isPublicOnly={}, viewerEmail={}", isPublicOnly, viewerEmail);
 
         if (Boolean.TRUE.equals(isPublicOnly)) {
-            return itineraryRepository.findPublicWithCreator().stream()
-                    .map(this::mapToSummaryDto)
-                    .collect(Collectors.toList());
+            return mapSummaries(itineraryRepository.findPublicWithCreator(), resolveViewer(viewerEmail));
         }
 
         boolean canViewAll = false;
@@ -146,7 +150,36 @@ public class ItineraryService {
             list = itineraryRepository.findPublicWithCreator();
         }
 
-        return list.stream().map(this::mapToSummaryDto).collect(Collectors.toList());
+        return mapSummaries(list, viewer);
+    }
+
+    @Transactional(readOnly = true)
+    public PagedResponse<ItineraryDto> getItinerariesForUserPaged(String email, int page, int size) {
+        User user = (email == null || email.isBlank()) ? null : userRepository.findByEmail(email.trim()).orElse(null);
+        if (user == null) {
+            return emptyPage(page, size);
+        }
+        Pageable pageable = pageableOf(page, size);
+        Page<Itinerary> pageResult = itineraryRepository.findOwnedOrMemberPage(user.getId(), pageable);
+        return toPagedResponse(pageResult.map(i -> mapToSummaryDto(i, true)));
+    }
+
+    @Transactional(readOnly = true)
+    public PagedResponse<ItineraryDto> getAllItinerariesPaged(Boolean isPublicOnly, String viewerEmail, int page, int size) {
+        Pageable pageable = pageableOf(page, size);
+        User viewer = resolveViewer(viewerEmail);
+        if (Boolean.TRUE.equals(isPublicOnly) || viewer == null) {
+            return toPagedResponse(itineraryRepository.findPublicPage(pageable)
+                    .map(i -> mapToSummaryDto(i, isInsider(i, viewer))));
+        }
+        boolean isAdminViewer = viewer.getRoles() != null && viewer.getRoles().stream()
+                .anyMatch(r -> "ROLE_ADMIN".equalsIgnoreCase(r.getName()));
+        if (isAdminViewer) {
+            return toPagedResponse(itineraryRepository.findAll(pageable)
+                    .map(i -> mapToSummaryDto(i, true)));
+        }
+        return toPagedResponse(itineraryRepository.findPublicOwnedOrMemberPage(viewer.getId(), pageable)
+                .map(i -> mapToSummaryDto(i, isInsider(i, viewer))));
     }
 
     @Transactional(readOnly = true)
@@ -156,23 +189,26 @@ public class ItineraryService {
                 .orElseThrow(() -> new ResourceNotFoundException("Itinerary not found with id: " + id));
 
         requireCanViewPrivateItinerary(itinerary, email);
+        User viewer = resolveViewer(email);
+        boolean insider = isInsider(itinerary, viewer);
 
-        ItineraryDto dto = mapToSummaryDto(itinerary);
+        ItineraryDto dto = mapToSummaryDto(itinerary, insider);
 
-        // Fetch details
         List<ItineraryDetail> details = itineraryDetailRepository.findByItineraryOrderByDayNumberAscVisitOrderAsc(itinerary);
         dto.setDetails(details.stream().map(this::mapDetailToDto).collect(Collectors.toList()));
 
-        // Fetch members
         List<ItineraryMember> members = itineraryMemberRepository.findByItinerary(itinerary);
-        dto.setMembers(members.stream().map(this::mapMemberToDto).collect(Collectors.toList()));
+        dto.setParticipantCount(resolveParticipantCount(itinerary, members));
+        dto.setMembers(members.stream().map(m -> mapMemberToDto(m, insider)).collect(Collectors.toList()));
 
-        // Fetch expenses
-        List<ItineraryExpense> expenses = itineraryExpenseRepository.findByItineraryOrderByCreatedAtDesc(itinerary);
-        dto.setExpenses(expenses.stream().map(this::mapExpenseToDto).collect(Collectors.toList()));
-
-        // Calculate budget summary
-        dto.setBudgetSummary(getBudgetSummary(id));
+        if (insider) {
+            List<ItineraryExpense> expenses = itineraryExpenseRepository.findByItineraryOrderByCreatedAtDesc(itinerary);
+            dto.setExpenses(expenses.stream().map(this::mapExpenseToDto).collect(Collectors.toList()));
+            dto.setBudgetSummary(getBudgetSummary(id));
+        } else {
+            dto.setExpenses(List.of());
+            dto.setBudgetSummary(null);
+        }
 
         return dto;
     }
@@ -209,6 +245,7 @@ public class ItineraryService {
                 request.getTitle(), request.getDestination(), creatorEmail);
 
         User creator = getUserByEmail(creatorEmail);
+        requireValidDateRange(request.getStartDate(), request.getEndDate());
 
         Itinerary itinerary = Itinerary.builder()
                 .creator(creator)
@@ -238,6 +275,7 @@ public class ItineraryService {
         // Save initial details if provided (e.g. from AI trip planner)
         if (request.getDetails() != null && !request.getDetails().isEmpty()) {
             for (ItineraryDetailDto d : request.getDetails()) {
+                requireDayInRange(saved, d.getDayNumber());
                 ItineraryDetail detail = ItineraryDetail.builder()
                         .itinerary(saved)
                         .locationName(clampString(d.getLocationName(), 150))
@@ -304,10 +342,14 @@ public class ItineraryService {
 
         boolean moderationOnly = !isOwner && !isAdmin;
         if (isOwner || isAdmin) {
+            LocalDate nextStart = request.getStartDate() != null ? request.getStartDate() : itinerary.getStartDate();
+            LocalDate nextEnd = request.getEndDate() != null ? request.getEndDate() : itinerary.getEndDate();
+            requireValidDateRange(nextStart, nextEnd);
             if (request.getTitle() != null && !request.getTitle().isBlank()) itinerary.setTitle(clampString(request.getTitle(), 200));
             if (request.getDestination() != null && !request.getDestination().isBlank()) itinerary.setDestination(clampString(request.getDestination(), 150));
             if (request.getStartDate() != null) itinerary.setStartDate(request.getStartDate());
             if (request.getEndDate() != null) itinerary.setEndDate(request.getEndDate());
+            requireExistingDetailsWithinRange(itinerary);
             if (request.getBudgetTotal() != null) itinerary.setBudgetTotal(clampCost(request.getBudgetTotal()));
             if (request.getCoverImageUrl() != null) itinerary.setCoverImageUrl(clampString(request.getCoverImageUrl(), 500));
             if (request.getGroupType() != null) itinerary.setGroupType(clampString(request.getGroupType(), 50));
@@ -449,6 +491,7 @@ public class ItineraryService {
         requireCanEditItineraryDetails(itinerary, email);
 
         int targetDay = (dto.getDayNumber() != null && dto.getDayNumber() > 0) ? dto.getDayNumber() : 1;
+        requireDayInRange(itinerary, targetDay);
         ensureNoTimeConflict(itineraryId, targetDay, dto.getStartTime(), null);
         int targetVisitOrder = (dto.getVisitOrder() != null && dto.getVisitOrder() > 0)
                 ? dto.getVisitOrder()
@@ -493,6 +536,7 @@ public class ItineraryService {
             int nextDay = (dto.getDayNumber() != null && dto.getDayNumber() > 0)
                     ? dto.getDayNumber()
                     : (detail.getDayNumber() != null ? detail.getDayNumber() : 1);
+            requireDayInRange(detail.getItinerary(), nextDay);
             java.time.LocalTime nextTime = dto.getStartTime() != null ? dto.getStartTime() : detail.getStartTime();
             ensureNoTimeConflict(detail.getItinerary() != null ? detail.getItinerary().getId() : null, nextDay, nextTime, detailId);
         }
@@ -532,14 +576,17 @@ public class ItineraryService {
 
         if (items != null && !items.isEmpty()) {
             for (ReorderItineraryDetailRequest item : items) {
+                if (item.getDayNumber() != null) {
+                    requireDayInRange(itinerary, item.getDayNumber());
+                }
                 if (item.getDetailId() == null) continue;
                 itineraryDetailRepository.findById(item.getDetailId()).ifPresent(detail -> {
                     if (detail.getItinerary() != null && detail.getItinerary().getId().equals(itineraryId)) {
-                        if (item.getVisitOrder() != null) {
-                            detail.setVisitOrder(item.getVisitOrder());
-                        }
                         if (item.getDayNumber() != null) {
                             detail.setDayNumber(item.getDayNumber());
+                        }
+                        if (item.getVisitOrder() != null) {
+                            detail.setVisitOrder(item.getVisitOrder());
                         }
                         itineraryDetailRepository.save(detail);
                     }
@@ -577,7 +624,7 @@ public class ItineraryService {
         ItineraryMember member = ItineraryMember.builder()
                 .itinerary(itinerary)
                 .user(user)
-                .role(clampString(role != null ? role : "VIEWER", 30))
+                .role(normalizeInviteRole(role))
                 .build();
 
         ItineraryMember saved = itineraryMemberRepository.save(member);
@@ -609,6 +656,9 @@ public class ItineraryService {
         if (!isOwner && !requester.getId().equals(userId)) {
             throw new IllegalArgumentException("Bạn không có quyền xóa thành viên khỏi chuyến đi này.");
         }
+        if (itinerary.getCreator() != null && itinerary.getCreator().getId().equals(userId)) {
+            throw new IllegalArgumentException("Không thể xóa chủ sở hữu khỏi chuyến đi.");
+        }
         itineraryMemberRepository.deleteByItineraryIdAndUserId(itineraryId, userId);
     }
 
@@ -625,14 +675,21 @@ public class ItineraryService {
             throw new IllegalArgumentException("Chỉ chủ chuyến đi hoặc thành viên mới có thể ghi nhận chi tiêu.");
         }
 
-        User payer = dto.getPayerId() != null
-                ? userRepository.findById(dto.getPayerId()).orElse(requester)
-                : requester;
+        User payer;
+        if (dto.getPayerId() != null) {
+            payer = userRepository.findById(dto.getPayerId())
+                    .orElseThrow(() -> new IllegalArgumentException("Người thanh toán không tồn tại."));
+            if (!isTripParticipant(itinerary, payer)) {
+                throw new IllegalArgumentException("Người thanh toán phải thuộc chuyến đi.");
+            }
+        } else {
+            payer = requester;
+        }
 
         ItineraryExpense expense = ItineraryExpense.builder()
                 .itinerary(itinerary)
                 .payer(payer)
-                .amount(dto.getAmount() != null ? dto.getAmount() : BigDecimal.ZERO)
+                .amount(requireValidAmount(dto.getAmount()))
                 .category(clampString(dto.getCategory() != null ? dto.getCategory() : "Khác", 50))
                 .description(clampString(dto.getDescription(), 255))
                 .receiptImageUrl(clampString(dto.getReceiptImageUrl(), 500))
@@ -696,33 +753,29 @@ public class ItineraryService {
         Itinerary itinerary = itineraryRepository.findById(itineraryId)
                 .orElseThrow(() -> new ResourceNotFoundException("Itinerary not found with id: " + itineraryId));
         requireCanViewPrivateItinerary(itinerary, viewerEmail);
+        User viewer = resolveViewer(viewerEmail);
+        if (!isInsider(itinerary, viewer)) {
+            throw new org.springframework.security.access.AccessDeniedException(
+                    "Chỉ thành viên chuyến đi mới xem được tổng hợp chi tiêu nội bộ.");
+        }
         return getBudgetSummary(itineraryId);
     }
 
     // --- Private Mappers & Helpers ---
 
     private ItineraryDto mapToSummaryDto(Itinerary i) {
-        int durationDays = 1;
-        if (i.getStartDate() != null && i.getEndDate() != null && !i.getEndDate().isBefore(i.getStartDate())) {
-            durationDays = (int) java.time.temporal.ChronoUnit.DAYS.between(i.getStartDate(), i.getEndDate()) + 1;
-        }
-        if (i.getTitle() != null) {
-            java.util.regex.Matcher m = java.util.regex.Pattern.compile("(\\d+)\\s*(?:N|n|ngày|ngay)").matcher(i.getTitle());
-            if (m.find()) {
-                try {
-                    int parsed = Integer.parseInt(m.group(1));
-                    if (parsed > 0 && parsed <= 60) {
-                        durationDays = parsed;
-                    }
-                } catch (Exception ignored) {}
-            }
-        }
+        return mapToSummaryDto(i, false);
+    }
+
+    private ItineraryDto mapToSummaryDto(Itinerary i, boolean includePrivate) {
+        int durationDays = durationDays(i);
+        List<ItineraryMember> members = itineraryMemberRepository.findByItinerary(i);
 
         return ItineraryDto.builder()
                 .id(i.getId())
                 .creatorId(i.getCreator() != null ? i.getCreator().getId() : null)
                 .creatorName(i.getCreator() != null ? i.getCreator().getFullName() : "Wanderer")
-                .creatorEmail(i.getCreator() != null ? i.getCreator().getEmail() : "")
+                .creatorEmail(includePrivate && i.getCreator() != null ? i.getCreator().getEmail() : null)
                 .creatorAvatar(i.getCreator() != null ? i.getCreator().getAvatarUrl() : null)
                 .title(i.getTitle())
                 .destination(i.getDestination())
@@ -730,6 +783,7 @@ public class ItineraryService {
                 .endDate(i.getEndDate())
                 .durationDays(durationDays)
                 .budgetTotal(i.getBudgetTotal())
+                .participantCount(resolveParticipantCount(i, members))
                 .coverImageUrl(i.getCoverImageUrl())
                 .isAiGenerated(i.getIsAiGenerated())
                 .isPublic(i.getIsPublic() != null ? i.getIsPublic() : true)
@@ -761,12 +815,16 @@ public class ItineraryService {
     }
 
     private ItineraryMemberDto mapMemberToDto(ItineraryMember m) {
+        return mapMemberToDto(m, true);
+    }
+
+    private ItineraryMemberDto mapMemberToDto(ItineraryMember m, boolean includeEmail) {
         return ItineraryMemberDto.builder()
                 .id(m.getId())
                 .itineraryId(m.getItinerary() != null ? m.getItinerary().getId() : null)
                 .userId(m.getUser() != null ? m.getUser().getId() : null)
                 .fullName(m.getUser() != null ? m.getUser().getFullName() : "")
-                .email(m.getUser() != null ? m.getUser().getEmail() : "")
+                .email(includeEmail && m.getUser() != null ? m.getUser().getEmail() : null)
                 .avatarUrl(m.getUser() != null ? m.getUser().getAvatarUrl() : null)
                 .role(m.getRole())
                 .joinedAt(m.getJoinedAt())
@@ -801,71 +859,19 @@ public class ItineraryService {
         User requester = getUserByEmail(requesterEmail);
         requireCanViewPrivateItinerary(source, requesterEmail);
 
-        // Chặn chính chủ tự sao chép lịch trình của chính mình
         if (source.getCreator() != null && source.getCreator().getId().equals(requester.getId())) {
             log.warn("User {} attempted to clone their own itinerary id: {}", requesterEmail, sourceId);
             throw new RuntimeException("Bạn là tác giả của lịch trình này nên không thể tự sao chép!");
         }
 
-        String clonedTitle = clampString(
-                source.getTitle().startsWith("[Sao chép]")
-                        ? source.getTitle()
-                        : "[Sao chép] " + source.getTitle(),
-                200
-        );
-
-        Itinerary cloned = Itinerary.builder()
-                .creator(requester)
-                .title(clonedTitle)
-                .destination(clampString(source.getDestination(), 150))
-                .startDate(LocalDate.now().plusDays(7))
-                .endDate(LocalDate.now().plusDays(10))
-                .budgetTotal(source.getBudgetTotal())
-                .coverImageUrl(source.getCoverImageUrl())
-                .isAiGenerated(source.getIsAiGenerated())
-                .isPublic(source.getIsPublic() != null ? source.getIsPublic() : true)
-                .status("ACTIVE")
-                .groupType(source.getGroupType())
-                .travelStyle(source.getTravelStyle())
-                .build();
-
-        Itinerary saved = itineraryRepository.save(cloned);
-
-        // Add requester as OWNER
-        ItineraryMember owner = ItineraryMember.builder()
-                .itinerary(saved)
-                .user(requester)
-                .role("OWNER")
-                .build();
-        itineraryMemberRepository.save(owner);
-
-        // Copy all details
-        List<ItineraryDetail> sourceDetails = itineraryDetailRepository.findByItineraryOrderByDayNumberAscVisitOrderAsc(source);
-        List<ItineraryDetail> clonedDetails = new ArrayList<>();
-        for (ItineraryDetail d : sourceDetails) {
-            ItineraryDetail copy = ItineraryDetail.builder()
-                    .itinerary(saved)
-                    .place(d.getPlace())
-                    .locationName(d.getLocationName())
-                    .locationAddress(d.getLocationAddress())
-                    .category(d.getCategory())
-                    .dayNumber(d.getDayNumber())
-                    .visitOrder(d.getVisitOrder())
-                    .startTime(d.getStartTime())
-                    .estimatedCost(d.getEstimatedCost())
-                    .aiTip(d.getAiTip())
-                    .transitInfo(d.getTransitInfo())
-                    .note(d.getNote())
-                    .build();
-            clonedDetails.add(itineraryDetailRepository.save(copy));
-        }
+        ItineraryDto dto = cloneItineraryContent(source, requester);
 
         try {
             notificationService.sendNotification(
                     requester,
                     null,
                     "SYSTEM",
-                    "Bạn đã sao chép thành công chuyến đi: " + cloned.getTitle(),
+                    "Bạn đã sao chép thành công chuyến đi: " + dto.getTitle(),
                     "/itineraries"
             );
             activityLogService.recordLog(
@@ -879,8 +885,86 @@ public class ItineraryService {
         }
 
         userTierSyncService.syncUserTier(requester);
-        ItineraryDto dto = mapToSummaryDto(saved);
+        return dto;
+    }
+
+    /**
+     * Shared clone used by itinerary clone and community post clone.
+     * Preserves source duration (nights), details, OWNER membership and metadata.
+     */
+    @Transactional
+    public ItineraryDto cloneItineraryContent(Itinerary source, User requester) {
+        List<ItineraryDetail> sourceDetails = itineraryDetailRepository.findByItineraryOrderByDayNumberAscVisitOrderAsc(source);
+        LocalDate start = LocalDate.now().plusDays(7);
+        long nights = 0;
+        if (source.getStartDate() != null && source.getEndDate() != null) {
+            nights = java.time.temporal.ChronoUnit.DAYS.between(source.getStartDate(), source.getEndDate());
+            if (nights < 0) nights = 0;
+        } else {
+            int maxDay = sourceDetails.stream()
+                    .map(ItineraryDetail::getDayNumber)
+                    .filter(Objects::nonNull)
+                    .mapToInt(Integer::intValue)
+                    .max()
+                    .orElse(1);
+            nights = Math.max(1, maxDay) - 1L;
+        }
+        LocalDate end = start.plusDays(nights);
+
+        String clonedTitle = clampString(
+                source.getTitle() != null && source.getTitle().startsWith("[Sao chép]")
+                        ? source.getTitle()
+                        : "[Sao chép] " + (source.getTitle() != null ? source.getTitle() : "Lịch trình"),
+                200
+        );
+
+        Itinerary cloned = Itinerary.builder()
+                .creator(requester)
+                .title(clonedTitle)
+                .destination(clampString(source.getDestination(), 150))
+                .startDate(start)
+                .endDate(end)
+                .budgetTotal(source.getBudgetTotal())
+                .coverImageUrl(source.getCoverImageUrl())
+                .isAiGenerated(source.getIsAiGenerated())
+                .isPublic(false)
+                .status("ACTIVE")
+                .groupType(source.getGroupType())
+                .travelStyle(source.getTravelStyle())
+                .build();
+
+        Itinerary saved = itineraryRepository.save(cloned);
+
+        ItineraryMember owner = ItineraryMember.builder()
+                .itinerary(saved)
+                .user(requester)
+                .role("OWNER")
+                .build();
+        itineraryMemberRepository.save(owner);
+
+        List<ItineraryDetail> clonedDetails = new ArrayList<>();
+        for (ItineraryDetail d : sourceDetails) {
+            ItineraryDetail copy = ItineraryDetail.builder()
+                    .itinerary(saved)
+                    .place(d.getPlace())
+                    .locationName(d.getLocationName())
+                    .locationAddress(d.getLocationAddress())
+                    .category(d.getCategory())
+                    .dayNumber(d.getDayNumber())
+                    .dayTitle(d.getDayTitle())
+                    .visitOrder(d.getVisitOrder())
+                    .startTime(d.getStartTime())
+                    .estimatedCost(d.getEstimatedCost())
+                    .aiTip(d.getAiTip())
+                    .transitInfo(d.getTransitInfo())
+                    .note(d.getNote())
+                    .build();
+            clonedDetails.add(itineraryDetailRepository.save(copy));
+        }
+
+        ItineraryDto dto = mapToSummaryDto(saved, true);
         dto.setDetails(clonedDetails.stream().map(this::mapDetailToDto).collect(Collectors.toList()));
+        dto.setParticipantCount(1);
         return dto;
     }
 
@@ -1065,9 +1149,137 @@ public class ItineraryService {
                 && itinerary.getCreator().getId().equals(user.getId());
         boolean isAdmin = user.getRoles() != null && user.getRoles().stream()
                 .anyMatch(role -> "ROLE_ADMIN".equalsIgnoreCase(role.getName()));
-        if (!isOwner && !isAdmin) {
+        boolean isEditor = itinerary != null && itinerary.getId() != null
+                && itineraryMemberRepository.findByItineraryIdAndUserId(itinerary.getId(), user.getId())
+                .map(member -> "EDITOR".equalsIgnoreCase(member.getRole()))
+                .orElse(false);
+        if (!isOwner && !isAdmin && !isEditor) {
             throw new org.springframework.security.access.AccessDeniedException("Bạn không có quyền chỉnh sửa lịch trình này!");
         }
+    }
+
+    private User resolveViewer(String email) {
+        if (email == null || email.isBlank()) return null;
+        return userRepository.findByEmail(email.trim()).orElse(null);
+    }
+
+    private boolean isInsider(Itinerary itinerary, User viewer) {
+        if (itinerary == null || viewer == null) return false;
+        boolean isOwner = itinerary.getCreator() != null && itinerary.getCreator().getId().equals(viewer.getId());
+        boolean isAdmin = viewer.getRoles() != null && viewer.getRoles().stream()
+                .anyMatch(role -> "ROLE_ADMIN".equalsIgnoreCase(role.getName()));
+        boolean isMember = itinerary.getId() != null
+                && itineraryMemberRepository.existsByItineraryIdAndUserId(itinerary.getId(), viewer.getId());
+        return isOwner || isAdmin || isMember;
+    }
+
+    private boolean isTripParticipant(Itinerary itinerary, User user) {
+        if (itinerary == null || user == null || user.getId() == null) return false;
+        if (itinerary.getCreator() != null && user.getId().equals(itinerary.getCreator().getId())) {
+            return true;
+        }
+        return itinerary.getId() != null
+                && itineraryMemberRepository.existsByItineraryIdAndUserId(itinerary.getId(), user.getId());
+    }
+
+    private int durationDays(Itinerary i) {
+        if (i.getStartDate() != null && i.getEndDate() != null && !i.getEndDate().isBefore(i.getStartDate())) {
+            return (int) java.time.temporal.ChronoUnit.DAYS.between(i.getStartDate(), i.getEndDate()) + 1;
+        }
+        return 1;
+    }
+
+    private void requireValidDateRange(LocalDate start, LocalDate end) {
+        if (start != null && end != null && end.isBefore(start)) {
+            throw new IllegalArgumentException("Ngày kết thúc phải sau hoặc bằng ngày bắt đầu.");
+        }
+    }
+
+    private void requireDayInRange(Itinerary itinerary, Integer dayNumber) {
+        if (dayNumber == null) return;
+        int max = durationDays(itinerary);
+        if (dayNumber < 1 || dayNumber > max) {
+            throw new IllegalArgumentException("Ngày hoạt động phải nằm trong " + max + " ngày của lịch trình.");
+        }
+    }
+
+    private void requireExistingDetailsWithinRange(Itinerary itinerary) {
+        int max = durationDays(itinerary);
+        List<ItineraryDetail> details = itineraryDetailRepository.findByItineraryOrderByDayNumberAscVisitOrderAsc(itinerary);
+        boolean outOfRange = details.stream()
+                .anyMatch(d -> d.getDayNumber() != null && (d.getDayNumber() < 1 || d.getDayNumber() > max));
+        if (outOfRange) {
+            throw new IllegalArgumentException("Không thể thu hẹp ngày vì vẫn còn hoạt động ngoài khoảng thời gian mới.");
+        }
+    }
+
+    private String normalizeInviteRole(String role) {
+        if (role == null || role.isBlank()) return "VIEWER";
+        String normalized = role.trim().toUpperCase(Locale.ROOT);
+        if ("OWNER".equals(normalized)) {
+            throw new IllegalArgumentException("Không thể gán quyền OWNER cho thành viên khác.");
+        }
+        if (!"EDITOR".equals(normalized) && !"VIEWER".equals(normalized)) {
+            throw new IllegalArgumentException("Vai trò thành viên chỉ được EDITOR hoặc VIEWER.");
+        }
+        return normalized;
+    }
+
+    private BigDecimal requireValidAmount(BigDecimal value) {
+        if (value == null) {
+            throw new IllegalArgumentException("Số tiền chi tiêu không được để trống.");
+        }
+        if (value.compareTo(BigDecimal.ZERO) < 0) {
+            throw new IllegalArgumentException("Số tiền chi tiêu không được âm.");
+        }
+        if (value.scale() > 2) {
+            throw new IllegalArgumentException("Số tiền chi tiêu tối đa 2 chữ số thập phân.");
+        }
+        if (value.compareTo(MAX_DECIMAL_12_2) > 0) {
+            throw new IllegalArgumentException("Số tiền chi tiêu vượt quá giới hạn DECIMAL(12,2).");
+        }
+        return value.setScale(2, RoundingMode.HALF_UP);
+    }
+
+    private int resolveParticipantCount(Itinerary itinerary, List<ItineraryMember> members) {
+        if (members != null && !members.isEmpty()) return members.size();
+        return itinerary != null && itinerary.getCreator() != null ? 1 : 0;
+    }
+
+    private List<ItineraryDto> mapSummaries(List<Itinerary> list, User viewer) {
+        return list.stream()
+                .map(i -> mapToSummaryDto(i, isInsider(i, viewer)))
+                .collect(Collectors.toList());
+    }
+
+    private Pageable pageableOf(int page, int size) {
+        int safePage = Math.max(page, 0);
+        int safeSize = size <= 0 ? 20 : Math.min(size, 100);
+        return PageRequest.of(safePage, safeSize, Sort.by(Sort.Direction.DESC, "createdAt"));
+    }
+
+    private PagedResponse<ItineraryDto> emptyPage(int page, int size) {
+        int safePage = Math.max(page, 0);
+        int safeSize = size <= 0 ? 20 : Math.min(size, 100);
+        return PagedResponse.<ItineraryDto>builder()
+                .items(List.of())
+                .page(safePage)
+                .size(safeSize)
+                .totalElements(0)
+                .totalPages(0)
+                .hasNext(false)
+                .build();
+    }
+
+    private PagedResponse<ItineraryDto> toPagedResponse(Page<ItineraryDto> page) {
+        return PagedResponse.<ItineraryDto>builder()
+                .items(page.getContent())
+                .page(page.getNumber())
+                .size(page.getSize())
+                .totalElements(page.getTotalElements())
+                .totalPages(page.getTotalPages())
+                .hasNext(page.hasNext())
+                .build();
     }
 }
 

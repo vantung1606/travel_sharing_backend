@@ -12,6 +12,8 @@ import java.time.LocalDateTime;
     @Index(name = "idx_report_target", columnList = "target_type, target_id"),
     @Index(name = "idx_report_status", columnList = "status"),
     @Index(name = "idx_report_created_at", columnList = "created_at")
+}, uniqueConstraints = {
+    @UniqueConstraint(name = "uk_reports_pending_once", columnNames = {"pending_dup_guard"})
 })
 @Getter
 @Setter
@@ -76,4 +78,12 @@ public class Report {
     @UpdateTimestamp
     @Column(name = "updated_at")
     private LocalDateTime updatedAt;
+
+    /**
+     * MySQL generated column: CONCAT(reporter, type, id) only while PENDING, else NULL.
+     * Unique index allows many historical DISMISSED/RESOLVED rows.
+     */
+    @Column(name = "pending_dup_guard", insertable = false, updatable = false, length = 120,
+            columnDefinition = "varchar(120) GENERATED ALWAYS AS (CASE WHEN UPPER(status) = 'PENDING' THEN CONCAT(reporter_id, ':', target_type, ':', target_id) ELSE NULL END) STORED")
+    private String pendingDupGuard;
 }

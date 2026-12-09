@@ -101,6 +101,24 @@ public class JwtTokenProvider {
         return (List<String>) claims.get("roles");
     }
 
+    public Date getIssuedAt(String token) {
+        Claims claims = Jwts.parserBuilder()
+                .setSigningKey(signingKey)
+                .build()
+                .parseClaimsJws(token)
+                .getBody();
+        return claims.getIssuedAt();
+    }
+
+    public Date getExpiration(String token) {
+        Claims claims = Jwts.parserBuilder()
+                .setSigningKey(signingKey)
+                .build()
+                .parseClaimsJws(token)
+                .getBody();
+        return claims.getExpiration();
+    }
+
     public Long getUserIdFromToken(String token) {
         Claims claims = Jwts.parserBuilder()
                 .setSigningKey(signingKey)

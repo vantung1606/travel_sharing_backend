@@ -78,8 +78,13 @@ public class AdminReportService {
         log.info("Calculating Admin Report and Moderation KPIs");
         LocalDateTime startOfToday = LocalDate.now().atStartOfDay();
         long totalPostsToday = postRepository.countByCreatedAtAfter(startOfToday);
-        if (totalPostsToday == 0) {
-            totalPostsToday = postRepository.count();
+        long sinceYesterday = postRepository.countByCreatedAtAfter(startOfToday.minusDays(1));
+        long yesterdayCount = Math.max(0, sinceYesterday - totalPostsToday);
+        int growthPercent;
+        if (yesterdayCount == 0) {
+            growthPercent = totalPostsToday == 0 ? 0 : 100;
+        } else {
+            growthPercent = (int) Math.round(((double) (totalPostsToday - yesterdayCount) * 100.0) / yesterdayCount);
         }
 
         List<Post> reportedPosts = postRepository.findAll().stream()
@@ -104,7 +109,7 @@ public class AdminReportService {
                 .pendingReportsCount(pendingReportsCount)
                 .hiddenPostsCount(hiddenPostsCount)
                 .safeRate(safeRate)
-                .growthPercent(12)
+                .growthPercent(growthPercent)
                 .totalArticlesCount(totalCount)
                 .build();
     }
@@ -292,9 +297,11 @@ public class AdminReportService {
                 .orElseThrow(() -> new RuntimeException("Không tìm thấy bài viết với ID: " + postId));
 
         post.setReportsCount(0);
-        post.setStatus("ACTIVE");
+        if (!"HIDDEN".equalsIgnoreCase(post.getStatus()) && !"REMOVED".equalsIgnoreCase(post.getStatus())) {
+            post.setStatus("ACTIVE");
+            post.setBadgeText("Nội dung an toàn");
+        }
         post.setFlagSource(null);
-        post.setBadgeText("Nội dung an toàn");
         post.setUpdatedAt(LocalDateTime.now());
         Post saved = postRepository.save(post);
 

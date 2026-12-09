@@ -27,5 +27,7 @@ public class CreatePostRequest {
     private String videoUrl;
     private String visibility; // PUBLIC, PRIVATE
     private Boolean commentLocked;
+    /** User IDs tagged on the post. Contract: List<Long> taggedUserIds. */
+    private List<Long> taggedUserIds;
 }
 

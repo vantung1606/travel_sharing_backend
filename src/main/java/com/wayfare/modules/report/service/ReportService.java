@@ -62,10 +62,8 @@ public class ReportService {
                     throw new IllegalArgumentException("Bạn không thể tự báo cáo bài viết của chính mình.");
                 }
                 targetTitle = post.getTitle() != null ? post.getTitle() : "Bài viết #" + post.getId();
-                // Update post report counter and status
                 int count = post.getReportsCount() != null ? post.getReportsCount() : 0;
                 post.setReportsCount(count + 1);
-                post.setStatus("PENDING_REPORT");
                 post.setReportReason(request.getReason());
                 post.setBadgeText((count + 1) + " Lượt báo cáo");
                 post.setFlagSource("USER");
@@ -118,7 +116,12 @@ public class ReportService {
                 .status("PENDING")
                 .build();
 
-        Report saved = reportRepository.save(report);
+        Report saved;
+        try {
+            saved = reportRepository.save(report);
+        } catch (org.springframework.dao.DataIntegrityViolationException dup) {
+            throw new IllegalArgumentException("Bạn đã gửi báo cáo cho nội dung này rồi và đang chờ quản trị viên xem xét.");
+        }
         log.info("Saved Report into table 'reports' with ID: {}", saved.getId());
 
         // Notify Admins
@@ -191,10 +194,15 @@ public class ReportService {
 
         if ("DISMISS".equalsIgnoreCase(act) || "DISMISSED".equalsIgnoreCase(act)) {
             report.setStatus("DISMISSED");
+            reportRepository.save(report);
             enforcementSummary = "Bác bỏ báo cáo";
             if ("POST".equals(targetType) && targetId != null) {
                 postRepository.findById(targetId).ifPresent(p -> {
-                    if ("PENDING_REPORT".equalsIgnoreCase(p.getStatus())) {
+                    if ("HIDDEN".equalsIgnoreCase(p.getStatus()) || "REMOVED".equalsIgnoreCase(p.getStatus())) {
+                        return;
+                    }
+                    long remainingPending = reportRepository.countByTargetTypeAndTargetIdAndStatus("POST", targetId, "PENDING");
+                    if (remainingPending == 0 && "PENDING_REPORT".equalsIgnoreCase(p.getStatus())) {
                         p.setStatus("ACTIVE");
                         postRepository.save(p);
                     }

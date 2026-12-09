@@ -48,6 +48,7 @@ public class SecurityConfig {
                 // Public root, healthcheck, actuator, error and static resources
                 .requestMatchers("/", "/health", "/api/health", "/actuator/**", "/error", "/favicon.ico").permitAll()
                 // Public auth, static files, websockets and realtime sse streams
+                .requestMatchers("/api/auth/logout").authenticated()
                 .requestMatchers("/api/auth/**", "/api/public/**").permitAll()
                 .requestMatchers("/ws/**", "/uploads/**", "/api/realtime/**").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/home/**").permitAll()

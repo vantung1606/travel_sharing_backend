@@ -71,10 +71,12 @@ public class ChatController {
     @GetMapping("/rooms/{roomId}/messages")
     public ResponseEntity<ApiResponse<List<ChatMessageDto>>> getRoomMessages(
             @PathVariable Long roomId,
+            @RequestParam(required = false) Integer page,
+            @RequestParam(required = false) Integer size,
             Authentication authentication) {
         User user = resolveUser(authentication);
         log.info("REST request to get messages for room: {} by user: {}", roomId, user.getEmail());
-        List<ChatMessageDto> messages = chatService.getRoomMessages(roomId, user);
+        List<ChatMessageDto> messages = chatService.getRoomMessages(roomId, user, page, size);
         return ResponseEntity.ok(ApiResponse.success("Lấy lịch sử tin nhắn thành công", messages));
     }
 

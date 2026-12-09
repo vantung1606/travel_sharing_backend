@@ -35,6 +35,7 @@ public class ChatService {
     private final ChatMemberRepository chatMemberRepository;
     private final UserRepository userRepository;
     private final ItineraryRepository itineraryRepository;
+    private final ItineraryMemberRepository itineraryMemberRepository;
     private final SimpMessagingTemplate messagingTemplate;
     private final com.wayfare.modules.notification.service.NotificationService notificationService;
     private final AiService aiService;
@@ -54,15 +55,8 @@ public class ChatService {
         if (email == null || email.isBlank()) {
             throw new ResourceNotFoundException("Vui lòng đăng nhập để sử dụng tính năng trò chuyện");
         }
-        User user = userRepository.findByEmail(email.trim())
+        return userRepository.findByEmail(email.trim())
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy người dùng với email: " + email));
-
-        if (user.getLastLoginAt() == null || Duration.between(user.getLastLoginAt(), LocalDateTime.now()).toMinutes() >= 2) {
-            user.setLastLoginAt(LocalDateTime.now());
-            user = userRepository.save(user);
-            log.info("Refreshed lastLoginAt for active chatter: {}", user.getEmail());
-        }
-        return user;
     }
 
     @Transactional
@@ -135,44 +129,6 @@ public class ChatService {
         for (ChatRoom room : rooms) {
             if ("DIRECT".equalsIgnoreCase(room.getType())) {
                 List<ChatMember> members = chatMemberRepository.findByChatRoomId(room.getId());
-                // Tự động làm sạch nếu phòng 1-1 bị dính thêm thành viên thứ 3
-                if (members.size() > 2) {
-                    log.warn("Corrupted DIRECT room #{} has {} members. Sanitizing...", room.getId(), members.size());
-                    Long creatorId = room.getCreator() != null ? room.getCreator().getId() : members.get(0).getUser().getId();
-                    ChatMember keep1 = null;
-                    for (ChatMember m : members) {
-                        if (m.getUser().getId().equals(creatorId)) {
-                            keep1 = m;
-                            break;
-                        }
-                    }
-                    if (keep1 == null) {
-                        keep1 = members.get(0);
-                    }
-
-                    ChatMember keep2 = null;
-                    for (ChatMember m : members) {
-                        if (!m.getUser().getId().equals(keep1.getUser().getId()) && m.getUser().getId().equals(currentUser.getId())) {
-                            keep2 = m;
-                            break;
-                        }
-                    }
-                    if (keep2 == null) {
-                        for (ChatMember m : members) {
-                            if (!m.getUser().getId().equals(keep1.getUser().getId())) {
-                                keep2 = m;
-                                break;
-                            }
-                        }
-                    }
-                    for (ChatMember m : members) {
-                        if (!m.getId().equals(keep1.getId()) && (keep2 == null || !m.getId().equals(keep2.getId()))) {
-                            log.info("Evicting unauthorized member {} from DIRECT room #{}", m.getUser().getEmail(), room.getId());
-                            chatMemberRepository.delete(m);
-                        }
-                    }
-                    members = chatMemberRepository.findByChatRoomId(room.getId());
-                }
 
                 Optional<User> other = members.stream()
                         .map(ChatMember::getUser)
@@ -213,28 +169,36 @@ public class ChatService {
                 .collect(Collectors.toList());
     }
 
-    @Transactional
+    @Transactional(readOnly = true)
     public List<ChatMessageDto> getRoomMessages(Long roomId, User currentUser) {
+        return getRoomMessages(roomId, currentUser, null, null);
+    }
+
+    @Transactional(readOnly = true)
+    public List<ChatMessageDto> getRoomMessages(Long roomId, User currentUser, Integer page, Integer size) {
         log.info("Fetching messages for room: {} by user: {}", roomId, currentUser.getEmail());
         ChatRoom room = chatRoomRepository.findById(roomId)
                 .orElseThrow(() -> new ResourceNotFoundException("Phòng chat không tồn tại: " + roomId));
 
-        ChatMember member = requireRoomMemberOrCreator(
+        requireRoomMemberOrCreator(
                 room,
                 currentUser,
                 "Bạn không phải thành viên của phòng chat này."
         );
+        assertStillItineraryMember(room, currentUser);
 
-        List<ChatMessage> messages = chatMessageRepository.findByChatRoomIdOrderByCreatedAtAsc(roomId);
-
-        // Cập nhật mốc tin nhắn đã đọc gần nhất cho currentUser
-        if (!messages.isEmpty()) {
-            ChatMessage latest = messages.get(messages.size() - 1);
-            member.setLastReadMessageId(latest.getId());
-            chatMemberRepository.save(member);
+        List<ChatMessage> messages;
+        if (page != null && size != null) {
+            int safeSize = Math.min(Math.max(size, 1), 100);
+            int safePage = Math.max(page, 0);
+            List<ChatMessage> newestFirst = chatMessageRepository.findByChatRoomIdOrderByCreatedAtDesc(
+                    roomId, PageRequest.of(safePage, safeSize));
+            messages = new ArrayList<>(newestFirst);
+            Collections.reverse(messages);
+        } else {
+            messages = chatMessageRepository.findByChatRoomIdOrderByCreatedAtAsc(roomId);
         }
 
-        // Lấy mốc đọc lớn nhất của các thành viên khác trong phòng
         List<ChatMember> otherMembers = chatMemberRepository.findByChatRoomId(roomId).stream()
                 .filter(m -> !m.getUser().getId().equals(currentUser.getId()))
                 .collect(Collectors.toList());
@@ -269,6 +233,7 @@ public class ChatService {
                 currentUser,
                 "Bạn không thể gửi tin nhắn vào phòng chat mà bạn không phải thành viên."
         );
+        assertStillItineraryMember(room, currentUser);
 
         String msgType = clampString(
                 request.getMessageType() != null && !request.getMessageType().isBlank()
@@ -295,11 +260,13 @@ public class ChatService {
 
         ChatMessageDto dto = mapToMessageDto(saved, currentUser);
         dto.setIsRead(false);
+        dto.setClientMessageId(request.getClientMessageId());
 
         // Phát sóng thời gian thực qua WebSocket STOMP tới phòng đang mở
         try {
             ChatMessageDto broadcastDto = mapToMessageDto(saved, null);
             broadcastDto.setIsRead(false);
+            broadcastDto.setClientMessageId(request.getClientMessageId());
             messagingTemplate.convertAndSend("/topic/room." + roomId, broadcastDto);
             log.info("Broadcasted chat message {} to /topic/room.{}", saved.getId(), roomId);
         } catch (Exception e) {
@@ -664,16 +631,25 @@ public class ChatService {
         Itinerary itinerary = itineraryRepository.findById(itineraryId)
                 .orElseThrow(() -> new ResourceNotFoundException("Lịch trình không tồn tại: " + itineraryId));
 
+        boolean isOwner = itinerary.getCreator() != null && itinerary.getCreator().getId().equals(currentUser.getId());
+        boolean isMember = itineraryMemberRepository.existsByItineraryIdAndUserId(itineraryId, currentUser.getId());
+        if (!isOwner && !isMember) {
+            throw new org.springframework.security.access.AccessDeniedException("Bạn không phải thành viên của lịch trình này.");
+        }
+
         Optional<ChatRoom> existing = chatRoomRepository.findByItineraryId(itineraryId);
         if (existing.isPresent()) {
             ChatRoom room = existing.get();
             if (!chatMemberRepository.existsByChatRoomIdAndUserId(room.getId(), currentUser.getId())) {
-                chatMemberRepository.save(ChatMember.builder().chatRoom(room).user(currentUser).role("MEMBER").build());
+                chatMemberRepository.save(ChatMember.builder()
+                        .chatRoom(room)
+                        .user(currentUser)
+                        .role(isOwner ? "OWNER" : "MEMBER")
+                        .build());
             }
             return mapToRoomDto(room, currentUser);
         }
 
-        // Tạo phòng chat nhóm gắn với chuyến đi
         ChatRoom groupRoom = ChatRoom.builder()
                 .name(clampString("Nhóm chuyến đi: " + itinerary.getTitle(), 100))
                 .type("GROUP")
@@ -685,7 +661,7 @@ public class ChatService {
         chatMemberRepository.save(ChatMember.builder()
                 .chatRoom(savedRoom)
                 .user(currentUser)
-                .role("MEMBER")
+                .role(isOwner ? "OWNER" : "MEMBER")
                 .build());
 
         if (itinerary.getCreator() != null && !itinerary.getCreator().getId().equals(currentUser.getId())) {
@@ -1230,6 +1206,38 @@ public class ChatService {
         return trimmed.length() > maxLength ? trimmed.substring(0, maxLength) : trimmed;
     }
 
+    @Transactional(readOnly = true)
+    public boolean isActiveRoomMember(Long roomId, User user) {
+        if (roomId == null || user == null || user.getId() == null) {
+            return false;
+        }
+        if (!chatMemberRepository.existsByChatRoomIdAndUserId(roomId, user.getId())) {
+            return false;
+        }
+        ChatRoom room = chatRoomRepository.findById(roomId).orElse(null);
+        if (room == null) {
+            return false;
+        }
+        if (room.getItinerary() == null) {
+            return true;
+        }
+        boolean owner = room.getItinerary().getCreator() != null
+                && room.getItinerary().getCreator().getId().equals(user.getId());
+        return owner || itineraryMemberRepository.existsByItineraryIdAndUserId(room.getItinerary().getId(), user.getId());
+    }
+
+    private void assertStillItineraryMember(ChatRoom room, User currentUser) {
+        if (room.getItinerary() == null) {
+            return;
+        }
+        Long itineraryId = room.getItinerary().getId();
+        boolean owner = room.getItinerary().getCreator() != null
+                && room.getItinerary().getCreator().getId().equals(currentUser.getId());
+        if (!owner && !itineraryMemberRepository.existsByItineraryIdAndUserId(itineraryId, currentUser.getId())) {
+            throw new org.springframework.security.access.AccessDeniedException("Bạn không còn là thành viên lịch trình của phòng chat này.");
+        }
+    }
+
     private ChatMember requireRoomMemberOrCreator(ChatRoom room, User currentUser, String deniedMsg) {
         return chatMemberRepository.findByChatRoomIdAndUserId(room.getId(), currentUser.getId())
                 .orElseGet(() -> {
@@ -1258,6 +1266,7 @@ public class ChatService {
                 currentUser,
                 "Bạn không phải thành viên của phòng chat này."
         );
+        assertStillItineraryMember(room, currentUser);
 
         List<ChatMessage> messages = chatMessageRepository.findByChatRoomIdOrderByCreatedAtAsc(roomId);
         if (messages.isEmpty()) {

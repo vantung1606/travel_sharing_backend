@@ -277,16 +277,6 @@ public class PlaceService {
                     log.warn("Failed to notify place submitter {}: {}", saved.getId(), e.getMessage());
                 }
             }
-        } else if (!isAdmin && owner != null) {
-            activityLogService.recordLog(owner, "PLACE_AI_APPROVED",
-                    "AI duyệt tự động địa điểm: '" + saved.getName() + "' (#" + saved.getId() + ")", httpRequest);
-            try {
-                notificationService.sendNotification(owner, null, "AI_READY",
-                        "Chúc mừng! Địa điểm '" + saved.getName() + "' đã vượt qua thẩm định AI và được hiển thị công khai trên bản đồ!",
-                        "/places/" + saved.getId());
-            } catch (Exception e) {
-                log.warn("Failed to notify AI-approved place owner {}: {}", saved.getId(), e.getMessage());
-            }
         }
 
         return toDto(saved);
@@ -399,7 +389,7 @@ public class PlaceService {
         log.info("Updating status of place ID: {} to {}", id, status);
         Place place = placeRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy địa điểm với ID: " + id));
-        place.setStatus(clampString(status, 30));
+        place.setStatus(requireValidStatus(status));
         return toDto(placeRepository.save(place));
     }
 
@@ -465,7 +455,7 @@ public class PlaceService {
             place.setCoverImageUrl(clampString(request.getCoverImageUrl(), 500));
         }
         if (request.getStatus() != null && !request.getStatus().isBlank()) {
-            place.setStatus(clampString(request.getStatus(), 30));
+            place.setStatus(requireValidStatus(request.getStatus()));
         }
         if (request.getIsVerifiedHost() != null) {
             place.setIsVerifiedHost(request.getIsVerifiedHost());
@@ -538,6 +528,14 @@ public class PlaceService {
 
         placeRepository.delete(place);
         log.info("Successfully deleted place ID: {}", id);
+    }
+
+    private String requireValidStatus(String status) {
+        String normalized = status == null ? "" : status.trim().toUpperCase(java.util.Locale.ROOT);
+        if (!java.util.Set.of("ACTIVE", "INACTIVE", "HIDDEN", "PENDING_APPROVAL", "REJECTED").contains(normalized)) {
+            throw new IllegalArgumentException("Trạng thái địa điểm không hợp lệ.");
+        }
+        return normalized;
     }
 
     private String clampString(String value, int maxLength) {

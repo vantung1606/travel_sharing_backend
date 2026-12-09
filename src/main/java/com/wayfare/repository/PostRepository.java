@@ -28,8 +28,52 @@ public interface PostRepository extends JpaRepository<Post, Long> {
     @Query("SELECT SUM(p.commentCount) FROM Post p")
     Long sumAllComments();
 
+    long countByVisibilityAndStatus(String visibility, String status);
+
+    @Query("SELECT SUM(p.likeCount) FROM Post p WHERE p.visibility = 'PUBLIC' AND p.status = 'ACTIVE'")
+    Long sumPublicActiveLikes();
+
+    @Query("SELECT SUM(p.commentCount) FROM Post p WHERE p.visibility = 'PUBLIC' AND p.status = 'ACTIVE'")
+    Long sumPublicActiveComments();
+
     @Query("SELECT DISTINCT p FROM Post p LEFT JOIN FETCH p.author LEFT JOIN FETCH p.itinerary WHERE p.status = :status ORDER BY p.createdAt DESC")
     List<Post> findByStatusOrderByCreatedAtDesc(@Param("status") String status);
+
+    @Query(value = "SELECT DISTINCT p FROM Post p LEFT JOIN FETCH p.author LEFT JOIN FETCH p.itinerary " +
+            "WHERE p.status = 'ACTIVE' AND p.visibility = 'PUBLIC' " +
+            "ORDER BY p.likeCount DESC, p.createdAt DESC")
+    List<Post> findPublicActiveHighlights(org.springframework.data.domain.Pageable pageable);
+
+    @Query(value = "SELECT DISTINCT p FROM Post p LEFT JOIN FETCH p.author LEFT JOIN FETCH p.itinerary " +
+            "WHERE p.status = 'ACTIVE' AND (" +
+            " p.visibility = 'PUBLIC' " +
+            " OR (:viewerId IS NOT NULL AND p.author.id = :viewerId) " +
+            " OR (p.visibility = 'FRIENDS' AND :viewerId IS NOT NULL " +
+            "     AND EXISTS (SELECT 1 FROM UserFollow f1 WHERE f1.follower.id = :viewerId AND f1.following.id = p.author.id) " +
+            "     AND EXISTS (SELECT 1 FROM UserFollow f2 WHERE f2.follower.id = p.author.id AND f2.following.id = :viewerId))" +
+            ") AND (:keyword IS NULL OR LOWER(p.title) LIKE LOWER(CONCAT('%', :keyword, '%')) OR " +
+            "LOWER(p.author.fullName) LIKE LOWER(CONCAT('%', :keyword, '%')) OR " +
+            "LOWER(p.locationTag) LIKE LOWER(CONCAT('%', :keyword, '%'))) " +
+            "AND (:category IS NULL OR LOWER(p.category) LIKE LOWER(CONCAT('%', :category, '%'))) " +
+            "AND (:placeId IS NULL OR p.place.id = :placeId) " +
+            "ORDER BY p.createdAt DESC",
+            countQuery = "SELECT COUNT(p) FROM Post p WHERE p.status = 'ACTIVE' AND (" +
+            " p.visibility = 'PUBLIC' " +
+            " OR (:viewerId IS NOT NULL AND p.author.id = :viewerId) " +
+            " OR (p.visibility = 'FRIENDS' AND :viewerId IS NOT NULL " +
+            "     AND EXISTS (SELECT 1 FROM UserFollow f1 WHERE f1.follower.id = :viewerId AND f1.following.id = p.author.id) " +
+            "     AND EXISTS (SELECT 1 FROM UserFollow f2 WHERE f2.follower.id = p.author.id AND f2.following.id = :viewerId))" +
+            ") AND (:keyword IS NULL OR LOWER(p.title) LIKE LOWER(CONCAT('%', :keyword, '%')) OR " +
+            "LOWER(p.author.fullName) LIKE LOWER(CONCAT('%', :keyword, '%')) OR " +
+            "LOWER(p.locationTag) LIKE LOWER(CONCAT('%', :keyword, '%'))) " +
+            "AND (:category IS NULL OR LOWER(p.category) LIKE LOWER(CONCAT('%', :category, '%'))) " +
+            "AND (:placeId IS NULL OR p.place.id = :placeId)")
+    org.springframework.data.domain.Page<Post> findVisibleCommunityFeed(
+            @Param("viewerId") Long viewerId,
+            @Param("keyword") String keyword,
+            @Param("category") String category,
+            @Param("placeId") Long placeId,
+            org.springframework.data.domain.Pageable pageable);
 
     long countByStatus(String status);
 

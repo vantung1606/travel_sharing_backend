@@ -42,19 +42,34 @@ public class ItineraryController {
     }
 
     @GetMapping
-    public ResponseEntity<ApiResponse<List<ItineraryDto>>> getMyItineraries(Authentication authentication) {
+    public ResponseEntity<ApiResponse<?>> getMyItineraries(
+            @RequestParam(required = false) Integer page,
+            @RequestParam(required = false) Integer size,
+            Authentication authentication) {
         String email = requireAuthEmail(authentication);
-        log.info("REST request to get itineraries for: {}", email);
+        if (page != null || size != null) {
+            int safePage = page != null ? Math.max(page, 0) : 0;
+            int safeSize = size != null ? size : 20;
+            return ResponseEntity.ok(ApiResponse.success("Lấy danh sách lịch trình thành công",
+                    itineraryService.getItinerariesForUserPaged(email, safePage, safeSize)));
+        }
         List<ItineraryDto> list = itineraryService.getItinerariesForUser(email);
         return ResponseEntity.ok(ApiResponse.success("Lấy danh sách lịch trình thành công", list));
     }
 
     @GetMapping("/all")
-    public ResponseEntity<ApiResponse<List<ItineraryDto>>> getAllItineraries(
+    public ResponseEntity<ApiResponse<?>> getAllItineraries(
             @RequestParam(required = false) Boolean isPublic,
+            @RequestParam(required = false) Integer page,
+            @RequestParam(required = false) Integer size,
             Authentication authentication) {
         String viewerEmail = extractViewerEmail(authentication);
-        log.info("REST request to get system itineraries (isPublic={}, viewer={})", isPublic, viewerEmail);
+        if (page != null || size != null) {
+            int safePage = page != null ? Math.max(page, 0) : 0;
+            int safeSize = size != null ? size : 20;
+            return ResponseEntity.ok(ApiResponse.success("Lấy toàn bộ lịch trình hệ thống thành công",
+                    itineraryService.getAllItinerariesPaged(isPublic, viewerEmail, safePage, safeSize)));
+        }
         List<ItineraryDto> list = itineraryService.getAllItineraries(isPublic, viewerEmail);
         return ResponseEntity.ok(ApiResponse.success("Lấy toàn bộ lịch trình hệ thống thành công", list));
     }

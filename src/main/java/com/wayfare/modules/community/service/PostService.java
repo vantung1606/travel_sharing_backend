@@ -36,6 +36,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -59,6 +60,7 @@ public class PostService {
     private final PostBookmarkRepository postBookmarkRepository;
     private final UserFollowRepository userFollowRepository;
     private final com.wayfare.modules.user.service.UserTierSyncService userTierSyncService;
+    private final com.wayfare.modules.itinerary.service.ItineraryService itineraryService;
 
     public PostService(PostRepository postRepository,
                        PostLikeRepository postLikeRepository,
@@ -73,7 +75,8 @@ public class PostService {
                        ReportRepository reportRepository,
                        PostBookmarkRepository postBookmarkRepository,
                        UserFollowRepository userFollowRepository,
-                       com.wayfare.modules.user.service.UserTierSyncService userTierSyncService) {
+                       com.wayfare.modules.user.service.UserTierSyncService userTierSyncService,
+                       com.wayfare.modules.itinerary.service.ItineraryService itineraryService) {
         this.postRepository = postRepository;
         this.postLikeRepository = postLikeRepository;
         this.postCommentRepository = postCommentRepository;
@@ -88,6 +91,7 @@ public class PostService {
         this.postBookmarkRepository = postBookmarkRepository;
         this.userFollowRepository = userFollowRepository;
         this.userTierSyncService = userTierSyncService;
+        this.itineraryService = itineraryService;
     }
 
     private String resolveAuthorTier(User author) {
@@ -104,6 +108,55 @@ public class PostService {
         int xpLevel = xp >= 800 ? 4 : (xp >= 400 ? 3 : (xp >= 150 ? 2 : 1));
         int finalLevel = Math.max(dbLevel, xpLevel);
         return finalLevel == 4 ? "diamond" : (finalLevel == 3 ? "gold" : (finalLevel == 2 ? "silver" : "bronze"));
+    }
+
+    private boolean isModerationLocked(String status) {
+        if (status == null) return false;
+        String s = status.trim().toUpperCase();
+        return "HIDDEN".equals(s) || "REMOVED".equals(s) || "PENDING_REPORT".equals(s) || "PENDING_REVIEW".equals(s);
+    }
+
+    private String serializeTaggedUserIds(List<Long> ids) {
+        if (ids == null || ids.isEmpty()) return null;
+        return ids.stream()
+                .filter(Objects::nonNull)
+                .distinct()
+                .map(String::valueOf)
+                .collect(Collectors.joining(","));
+    }
+
+    private List<Long> parseTaggedUserIds(String raw) {
+        if (raw == null || raw.isBlank()) return List.of();
+        List<Long> ids = new ArrayList<>();
+        for (String part : raw.split(",")) {
+            String t = part.trim();
+            if (t.isEmpty()) continue;
+            try {
+                ids.add(Long.parseLong(t));
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        return ids;
+    }
+
+    private void notifyTaggedUsers(List<Long> taggedIds, User author, Post post) {
+        if (taggedIds == null || taggedIds.isEmpty() || author == null || post == null) return;
+        for (Long taggedId : taggedIds) {
+            if (taggedId == null || taggedId.equals(author.getId())) continue;
+            userRepository.findById(taggedId).ifPresent(tagged -> {
+                try {
+                    notificationService.sendNotification(
+                            tagged,
+                            author,
+                            "TAG",
+                            author.getFullName() + " đã gắn thẻ bạn trong một bài viết mới: '" + post.getTitle() + "'",
+                            "/community?postId=" + post.getId()
+                    );
+                } catch (Exception e) {
+                    log.warn("Failed to notify tagged user {}: {}", taggedId, e.getMessage());
+                }
+            });
+        }
     }
 
     private String clampString(String value, int maxLength) {
@@ -146,23 +199,20 @@ public class PostService {
                 safePage, safeSize, category, keyword, currentUserEmail, placeId);
 
         final User currentUser = resolveViewer(currentUserEmail);
-        List<Post> all = loadVisiblePosts(category, keyword, currentUser, placeId);
-
-        int total = all.size();
-        int from = Math.min(safePage * safeSize, total);
-        int to = Math.min(from + safeSize, total);
-        List<PostDto> items = all.subList(from, to).stream()
+        org.springframework.data.domain.Page<Post> resultPage = loadVisiblePostsPage(
+                category, keyword, currentUser, placeId,
+                org.springframework.data.domain.PageRequest.of(safePage, safeSize));
+        List<PostDto> items = resultPage.getContent().stream()
                 .map(p -> mapToDto(p, currentUser))
                 .collect(Collectors.toList());
-        int totalPages = (int) Math.ceil((double) total / safeSize);
 
         return PagedResponse.<PostDto>builder()
                 .items(items)
                 .page(safePage)
                 .size(safeSize)
-                .totalElements(total)
-                .totalPages(totalPages)
-                .hasNext(to < total)
+                .totalElements(resultPage.getTotalElements())
+                .totalPages(resultPage.getTotalPages())
+                .hasNext(resultPage.hasNext())
                 .build();
     }
 
@@ -175,32 +225,19 @@ public class PostService {
      * Tách riêng để tái sử dụng cho cả API phân trang và không phân trang.
      */
     private List<Post> loadVisiblePosts(String category, String keyword, User currentUser, Long placeId) {
-        List<Post> posts;
-        if (keyword != null && !keyword.isBlank()) {
-            posts = postRepository.searchPosts(keyword.trim(), "ACTIVE");
-        } else {
-            posts = postRepository.findByStatusOrderByCreatedAtDesc("ACTIVE");
-        }
+        return loadVisiblePostsPage(category, keyword, currentUser, placeId,
+                org.springframework.data.domain.Pageable.unpaged()).getContent();
+    }
 
-        // Apply post audience rules before returning feed content.
-        // PENDING_REVIEW posts are excluded from the main community feed until approved.
-        posts = posts.stream()
-                .filter(p -> canViewPostAudience(p, currentUser))
-                .collect(Collectors.toList());
-
-        if (category != null && !category.isBlank() && !category.equalsIgnoreCase("ALL") && !category.equalsIgnoreCase("Tất cả")) {
-            posts = posts.stream()
-                    .filter(p -> p.getCategory() != null && p.getCategory().toLowerCase().contains(category.toLowerCase()))
-                    .collect(Collectors.toList());
-        }
-
-        if (placeId != null) {
-            posts = posts.stream()
-                    .filter(p -> p.getPlace() != null && placeId.equals(p.getPlace().getId()))
-                    .collect(Collectors.toList());
-        }
-
-        return posts;
+    private org.springframework.data.domain.Page<Post> loadVisiblePostsPage(
+            String category, String keyword, User currentUser, Long placeId,
+            org.springframework.data.domain.Pageable pageable) {
+        String kw = (keyword != null && !keyword.isBlank()) ? keyword.trim() : null;
+        String cat = (category != null && !category.isBlank()
+                && !category.equalsIgnoreCase("ALL") && !category.equalsIgnoreCase("Tất cả"))
+                ? category.trim() : null;
+        Long viewerId = currentUser != null ? currentUser.getId() : null;
+        return postRepository.findVisibleCommunityFeed(viewerId, kw, cat, placeId, pageable);
     }
 
     public User resolveUser(String email) {
@@ -249,7 +286,8 @@ public class PostService {
         if (viewer == null || author == null) return false;
         if (viewer.getId().equals(author.getId())) return true;
         if ("FRIENDS".equals(visibility)) {
-            return userFollowRepository.existsByFollowerIdAndFollowingId(viewer.getId(), author.getId());
+            return userFollowRepository.existsByFollowerIdAndFollowingId(viewer.getId(), author.getId())
+                    && userFollowRepository.existsByFollowerIdAndFollowingId(author.getId(), viewer.getId());
         }
         return false;
     }
@@ -386,6 +424,7 @@ public class PostService {
                 .status(initialStatus)
                 .aiSafetyScore(aiResult.getSafetyScore())
                 .aiFlagReason(aiResult.getFlagReason() != null ? aiResult.getFlagReason() : aiResult.getAiAnalysis())
+                .taggedUserIds(serializeTaggedUserIds(request.getTaggedUserIds()))
                 .createdAt(java.time.LocalDateTime.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh")))
                 .build();
 
@@ -440,6 +479,7 @@ public class PostService {
 
             // Send mention notifications to followed users tagged in post content
             checkAndNotifyTaggedFollowedUsers(saved.getContent(), author, saved, "POST");
+            notifyTaggedUsers(request.getTaggedUserIds(), author, saved);
         } else {
             activityLogService.recordLog(author,
                     aiResult.isApproved() ? "POST_PENDING_REVIEW" : "AI_FLAG_POST",
@@ -731,8 +771,11 @@ public class PostService {
         PostComment parent = null;
         if (request.getParentId() != null) {
             parent = postCommentRepository.findById(request.getParentId()).orElse(null);
+            if (parent == null || parent.getPost() == null || !postId.equals(parent.getPost().getId())) {
+                throw new IllegalArgumentException("Bình luận cha không thuộc bài viết này.");
+            }
             // If replying to a reply, flatten to root parent to maintain clean 1-level thread hierarchy
-            if (parent != null && parent.getParent() != null) {
+            if (parent.getParent() != null) {
                 parent = parent.getParent();
             }
         }
@@ -835,6 +878,13 @@ public class PostService {
 
         User reporter = requireUser(currentUserEmail);
         requirePostVisible(post, reporter);
+        if (post.getAuthor() != null && post.getAuthor().getId().equals(reporter.getId())) {
+            throw new IllegalArgumentException("Bạn không thể tự báo cáo bài viết của chính mình.");
+        }
+        if (reportRepository.existsByReporterIdAndTargetTypeAndTargetIdAndStatus(
+                reporter.getId(), "POST", post.getId(), "PENDING")) {
+            throw new IllegalArgumentException("Bạn đã gửi báo cáo cho nội dung này rồi và đang chờ quản trị viên xem xét.");
+        }
 
         String fullReason = request.getReason();
         if (request.getDetails() != null && !request.getDetails().isBlank()) {
@@ -856,13 +906,16 @@ public class PostService {
                 .status("PENDING")
                 .build();
 
-        reportRepository.save(report);
+        try {
+            reportRepository.save(report);
+        } catch (org.springframework.dao.DataIntegrityViolationException dup) {
+            throw new IllegalArgumentException("Bạn đã gửi báo cáo cho nội dung này rồi và đang chờ quản trị viên xem xét.");
+        }
 
         int currentCount = post.getReportsCount() != null ? post.getReportsCount() : 0;
         post.setReportsCount(currentCount + 1);
         post.setReportReason(fullReason);
         post.setBadgeText((currentCount + 1) + " Lượt báo cáo");
-        post.setStatus("PENDING_REPORT");
         post.setFlagSource("USER");
         post.setUpdatedAt(LocalDateTime.now());
 
@@ -880,7 +933,8 @@ public class PostService {
             log.warn("Failed to notify admins of report on post {}: {}", postId, e.getMessage());
         }
 
-        log.info("Successfully recorded report on post {} by user {}. Status is now PENDING_REPORT. Total reports: {}", postId, currentUserEmail, post.getReportsCount());
+        log.info("Successfully recorded report on post {} by user {}. Publication status unchanged ({}). Total reports: {}",
+                postId, currentUserEmail, post.getStatus(), post.getReportsCount());
 
         // Record Audit Log for Moderation Audit Trail
         try {
@@ -928,63 +982,7 @@ public class PostService {
             throw new RuntimeException("Bạn là tác giả của lịch trình này nên không thể tự sao chép!");
         }
 
-        String clonedTitle = clampString(
-                original.getTitle().startsWith("[Sao chép]")
-                        ? original.getTitle()
-                        : "[Sao chép] " + original.getTitle(),
-                200
-        );
-
-        Itinerary clone = Itinerary.builder()
-                .creator(user)
-                .title(clonedTitle)
-                .destination(clampString(original.getDestination(), 150))
-                .startDate(java.time.LocalDate.now().plusDays(7))
-                .endDate(java.time.LocalDate.now().plusDays(10))
-                .budgetTotal(original.getBudgetTotal())
-                .coverImageUrl(original.getCoverImageUrl())
-                .isAiGenerated(original.getIsAiGenerated())
-                .status("ACTIVE")
-                .build();
-
-        Itinerary savedClone = itineraryRepository.save(clone);
-
-        // Clone details if any exist
-        List<ItineraryDetail> details = itineraryDetailRepository.findByItineraryIdOrderByDayNumberAscVisitOrderAsc(original.getId());
-        for (ItineraryDetail d : details) {
-            ItineraryDetail detailClone = ItineraryDetail.builder()
-                    .itinerary(savedClone)
-                    .dayNumber(d.getDayNumber())
-                    .visitOrder(d.getVisitOrder())
-                    .startTime(d.getStartTime())
-                    .place(d.getPlace())
-                    .locationName(d.getLocationName())
-                    .locationAddress(d.getLocationAddress())
-                    .category(d.getCategory())
-                    .aiTip(d.getAiTip())
-                    .transitInfo(d.getTransitInfo())
-                    .note(d.getNote())
-                    .estimatedCost(d.getEstimatedCost())
-                    .build();
-            itineraryDetailRepository.save(detailClone);
-        }
-
-        log.info("Successfully cloned itinerary {} to new itinerary ID: {}", original.getId(), savedClone.getId());
-
-        // Send self notification
-        try {
-            notificationService.sendNotification(
-                    user,
-                    post.getAuthor(),
-                    "AI_READY",
-                    "Bạn đã sao chép thành công chuyến đi '" + original.getTitle() + "' từ " + post.getAuthor().getFullName() + " vào kho Lịch trình của bạn!",
-                    "/itineraries?itineraryId=" + savedClone.getId()
-            );
-        } catch (Exception e) {
-            log.warn("Failed to send notification for itinerary clone: {}", e.getMessage());
-        }
-
-        // Notify author if another user cloned their itinerary
+        ItineraryDto cloned = itineraryService.cloneItineraryContent(original, user);
         if (post.getAuthor() != null && !post.getAuthor().getId().equals(user.getId())) {
             try {
                 notificationService.sendNotification(
@@ -998,15 +996,7 @@ public class PostService {
                 log.warn("Failed to send clone notification to original author: {}", e.getMessage());
             }
         }
-
-        return ItineraryDto.builder()
-                .id(savedClone.getId())
-                .title(savedClone.getTitle())
-                .destination(savedClone.getDestination())
-                .coverImageUrl(savedClone.getCoverImageUrl())
-                .isAiGenerated(savedClone.getIsAiGenerated())
-                .status(savedClone.getStatus())
-                .build();
+        return cloned;
     }
 
     @Transactional
@@ -1034,7 +1024,13 @@ public class PostService {
                 aiContentModerationService.moderate(title, request.getContent(), request.getLocationTag(), request.getCategory(), post.getItinerary() != null);
 
         boolean requiresManualReview = !isAdmin && !aiResult.isApproved();
-        String status = requiresManualReview ? "PENDING_REVIEW" : "ACTIVE";
+        String existingStatus = post.getStatus() != null ? post.getStatus() : "ACTIVE";
+        String status;
+        if (isModerationLocked(existingStatus)) {
+            status = existingStatus;
+        } else {
+            status = requiresManualReview ? "PENDING_REVIEW" : "ACTIVE";
+        }
         String postCategory = aiResult.isApproved()
                 ? (request.getCategory() != null && !request.getCategory().isBlank() ? request.getCategory() : post.getCategory())
                 : aiResult.getCategory();
@@ -1253,7 +1249,26 @@ public class PostService {
                 // Shared post
                 .sharedPostId(p.getSharedPost() != null ? p.getSharedPost().getId() : null)
                 .sharedPost(sharedPostDto)
+                .taggedUserIds(parseTaggedUserIds(p.getTaggedUserIds()))
+                .taggedUsers(resolveTaggedUsers(p.getTaggedUserIds()))
                 .build();
+    }
+
+    private List<Map<String, Object>> resolveTaggedUsers(String rawIds) {
+        List<Long> ids = parseTaggedUserIds(rawIds);
+        if (ids.isEmpty()) return List.of();
+        List<Map<String, Object>> users = new ArrayList<>();
+        for (Long id : ids) {
+            userRepository.findById(id).ifPresent(u -> {
+                Map<String, Object> m = new LinkedHashMap<>();
+                m.put("id", u.getId());
+                m.put("fullName", u.getFullName());
+                m.put("handle", u.getHandle());
+                m.put("avatar", sanitizeMediaUrl(u.getAvatarUrl()));
+                users.add(m);
+            });
+        }
+        return users;
     }
 
     public String sanitizeMediaUrl(String url) {

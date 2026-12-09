@@ -288,10 +288,12 @@ CREATE TABLE IF NOT EXISTS `reports` (
   `action_taken` varchar(100) DEFAULT NULL,
   `created_at` datetime(6) NOT NULL,
   `updated_at` datetime(6) DEFAULT NULL,
+  `pending_dup_guard` varchar(120) GENERATED ALWAYS AS (CASE WHEN UPPER(`status`) = 'PENDING' THEN CONCAT(`reporter_id`, ':', `target_type`, ':', `target_id`) ELSE NULL END) STORED,
   PRIMARY KEY (`id`),
   KEY `idx_reports_target` (`target_type`, `target_id`),
   KEY `idx_reports_status` (`status`),
   KEY `FK_reports_reporter` (`reporter_id`),
+  UNIQUE KEY `uk_reports_pending_once` (`pending_dup_guard`),
   CONSTRAINT `FK_reports_reporter` FOREIGN KEY (`reporter_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -320,6 +322,7 @@ CREATE TABLE IF NOT EXISTS `posts` (
   `visibility` varchar(20) NOT NULL DEFAULT 'PUBLIC',
   `comment_locked` bit(1) NOT NULL DEFAULT b'0',
   `shared_post_id` bigint DEFAULT NULL,
+  `tagged_user_ids` varchar(1000) DEFAULT NULL,
   PRIMARY KEY (`id`),
   KEY `FK5lidm6cqbc7u4xhqpxm898qme` (`user_id`),
   KEY `FKa8uaqytwgfur4636imtq6dref` (`itinerary_id`),

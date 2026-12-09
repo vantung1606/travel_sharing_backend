@@ -43,6 +43,8 @@ public class AuthService {
     private final com.wayfare.repository.ItineraryRepository itineraryRepository;
     private final com.wayfare.repository.PostRepository postRepository;
     private final com.wayfare.repository.UserFollowRepository userFollowRepository;
+    private final com.wayfare.security.TokenRevocationService tokenRevocationService;
+    private java.util.concurrent.ConcurrentHashMap<String, Long> forgotPasswordThrottle = new java.util.concurrent.ConcurrentHashMap<>();
 
     private String resolveEffectiveTier(User user) {
         if (user == null) return "bronze";
@@ -187,24 +189,32 @@ public class AuthService {
 
     @Transactional
     public void logout(String email, HttpServletRequest httpRequest) {
-        log.info("Processing logout request for user email: {}", email);
-        User user = null;
-        if (email != null && !email.isBlank()) {
-            user = userRepository.findByEmail(email.trim()).orElse(null);
-        }
+        logout(email, httpRequest, null);
+    }
 
+    @Transactional
+    public void logout(String email, HttpServletRequest httpRequest, String rawAccessToken) {
+        log.info("Processing logout request for authenticated principal: {}", email);
+        if (email == null || email.isBlank()) {
+            activityLogService.recordLog((User) null, "LOGOUT", "Người dùng đã đăng xuất khỏi hệ thống Wayfare", httpRequest);
+            return;
+        }
+        User user = userRepository.findByEmail(email.trim()).orElse(null);
         if (user != null) {
-            // Khi đăng xuất, cập nhật trạng thái offline bằng cách lùi mốc hoạt động 15 phút
             user.setLastLoginAt(LocalDateTime.now().minusMinutes(15));
             userRepository.save(user);
-            log.info("User {} (ID: {}) logged out successfully. Last active status set to offline.", user.getEmail(), user.getId());
-        } else {
-            log.warn("Logout initiated with unregistered or empty email: {}", email);
+            if (rawAccessToken != null && !rawAccessToken.isBlank()) {
+                java.util.Date expiry = null;
+                try {
+                    expiry = tokenProvider.getExpiration(rawAccessToken);
+                } catch (Exception ignored) {
+                    expiry = null;
+                }
+                tokenRevocationService.revoke(rawAccessToken, user.getId(), expiry);
+            }
+            log.info("User {} (ID: {}) logged out successfully.", user.getEmail(), user.getId());
         }
-
         activityLogService.recordLog(user, "LOGOUT", "Người dùng đã đăng xuất khỏi hệ thống Wayfare", httpRequest);
-        String ip = activityLogService.extractClientIp(httpRequest);
-        log.info("Audit activity log recorded for LOGOUT: user={}, ip={}", user != null ? user.getEmail() : "anonymous", ip);
     }
 
     @Transactional
@@ -298,44 +308,38 @@ public class AuthService {
         String email = request.getEmail().trim().toLowerCase();
         log.info("Xử lý yêu cầu quên mật khẩu cho email: {}", email);
 
-        User user = userRepository.findByEmail(email)
-                .orElseThrow(() -> new com.wayfare.exception.ResourceNotFoundException("Không tìm thấy tài khoản với email: " + email));
-
-        // Hủy các mã OTP chưa dùng trước đó của email này
-        passwordResetTokenRepository.findTopByEmailAndIsUsedFalseOrderByCreatedAtDesc(email)
-                .ifPresent(prev -> {
-                    prev.setIsUsed(true);
-                    passwordResetTokenRepository.save(prev);
-                });
-
-        // Tạo mã OTP ngẫu nhiên 6 chữ số
-        int randomPin = 100000 + new java.security.SecureRandom().nextInt(900000);
-        String otp = String.valueOf(randomPin);
-
-        com.wayfare.entity.PasswordResetToken token = com.wayfare.entity.PasswordResetToken.builder()
-                .email(email)
-                .otpCode(otp)
-                .expiryTime(LocalDateTime.now().plusMinutes(5))
-                .isUsed(false)
-                .attempts(0)
-                .build();
-        passwordResetTokenRepository.save(token);
-
-        // Gửi qua Resend API
-        ResendEmailService.SendResult sendResult = resendEmailService.sendPasswordResetOtp(email, otp, user.getFullName());
-
-        if (!sendResult.isSuccess()) {
-            log.error("Không thể gửi email OTP qua Resend tới {}: HTTP {} -> {}", email, sendResult.getStatusCode(), sendResult.getMessage());
-            throw new org.springframework.web.server.ResponseStatusException(
-                    org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE,
-                    "Hệ thống gửi email OTP tạm thời gặp sự cố (Resend HTTP " + sendResult.getStatusCode() + "): " + sendResult.getMessage());
+        Optional<User> user = userRepository.findByEmail(email);
+        long now = System.currentTimeMillis();
+        Long lastAttempt = forgotPasswordThrottle.get(email);
+        boolean throttled = lastAttempt != null && (now - lastAttempt) < 30_000;
+        forgotPasswordThrottle.put(email, now);
+        if (user.isPresent() && !throttled) {
+            passwordResetTokenRepository.findTopByEmailAndIsUsedFalseOrderByCreatedAtDesc(email)
+                    .ifPresent(prev -> {
+                        prev.setIsUsed(true);
+                        passwordResetTokenRepository.save(prev);
+                    });
+            int randomPin = 100000 + new java.security.SecureRandom().nextInt(900000);
+            String otp = String.valueOf(randomPin);
+            com.wayfare.entity.PasswordResetToken token = com.wayfare.entity.PasswordResetToken.builder()
+                    .email(email)
+                    .otpCode(otp)
+                    .expiryTime(LocalDateTime.now().plusMinutes(5))
+                    .isUsed(false)
+                    .attempts(0)
+                    .build();
+            passwordResetTokenRepository.save(token);
+            ResendEmailService.SendResult sendResult = resendEmailService.sendPasswordResetOtp(email, otp, user.get().getFullName());
+            if (!sendResult.isSuccess()) {
+                log.warn("Forgot-password email send failed for existing account");
+            }
         }
 
         Map<String, Object> response = new HashMap<>();
         response.put("email", email);
         response.put("expiresInSeconds", 300);
         response.put("emailSent", true);
-        response.put("message", "Mã xác thực OTP đã được gửi thành công đến hòm thư " + email + ". Vui lòng kiểm tra hộp thư đến hoặc mục Spam!");
+        response.put("message", "Nếu tài khoản tồn tại, mã xác thực OTP đã được gửi đến email của bạn.");
         return response;
     }
 
@@ -404,6 +408,7 @@ public class AuthService {
                 .orElseThrow(() -> new com.wayfare.exception.ResourceNotFoundException("Tài khoản không tồn tại!"));
 
         user.setPassword(passwordEncoder.encode(request.getNewPassword().trim()));
+        user.setTokenInvalidBefore(LocalDateTime.now());
         userRepository.save(user);
 
         token.setIsUsed(true);

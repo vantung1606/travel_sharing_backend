@@ -25,4 +25,5 @@ public class ChatMessageDto {
     private LocalDateTime createdAt;
     private Boolean isMe;
     private Boolean isRead;
+    private String clientMessageId;
 }

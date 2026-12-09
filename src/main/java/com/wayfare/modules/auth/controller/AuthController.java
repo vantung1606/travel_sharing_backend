@@ -72,14 +72,17 @@ public class AuthController {
     }
 
     @PostMapping("/logout")
+    @PreAuthorize("isAuthenticated()")
     public ResponseEntity<ApiResponse<Void>> logout(
-            @RequestParam(required = false) String email,
             org.springframework.security.core.Authentication authentication,
             HttpServletRequest httpRequest) {
-        String authEmail = (authentication != null && authentication.isAuthenticated() && !"anonymousUser".equals(authentication.getName()))
-                ? authentication.getName() : email;
-        log.info("REST request to logout user with email: {}", authEmail);
-        authService.logout(authEmail, httpRequest);
+        if (authentication == null || !authentication.isAuthenticated() || "anonymousUser".equals(authentication.getName())) {
+            throw new ResourceNotFoundException("Vui lòng đăng nhập để đăng xuất.");
+        }
+        String bearer = httpRequest.getHeader("Authorization");
+        String rawToken = (bearer != null && bearer.startsWith("Bearer ")) ? bearer.substring(7) : null;
+        log.info("REST request to logout principal: {}", authentication.getName());
+        authService.logout(authentication.getName(), httpRequest, rawToken);
         return ResponseEntity.ok(ApiResponse.success("Đăng xuất thành công!", null));
     }
 

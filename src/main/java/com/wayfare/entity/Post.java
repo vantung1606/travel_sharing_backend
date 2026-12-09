@@ -94,6 +94,10 @@ public class Post {
     @Column(name = "flag_source", length = 20)
     private String flagSource; // "AI" (WanderAI quét bài) hoặc "USER" (Người dùng báo cáo)
 
+    /** Comma-separated tagged user IDs (LG-08). */
+    @Column(name = "tagged_user_ids", length = 1000)
+    private String taggedUserIds;
+
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;

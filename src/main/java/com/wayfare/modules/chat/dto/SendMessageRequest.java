@@ -16,4 +16,6 @@ public class SendMessageRequest {
 
     @Builder.Default
     private String messageType = "TEXT"; // TEXT, IMAGE, VIDEO, LOCATION
+
+    private String clientMessageId;
 }

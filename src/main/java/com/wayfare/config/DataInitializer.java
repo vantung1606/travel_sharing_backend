@@ -765,11 +765,19 @@ public class DataInitializer implements CommandLineRunner {
                         continue;
                     }
                     int n = 6 + (int) (Math.abs(p.getId() * 40503L) % 7); // 6..12 bản ổn định theo id
+                    n = Math.min(n, authors.size());
                     double base = p.getAverageRating().doubleValue();
+                    java.util.Set<Long> usedAuthorIds = new java.util.HashSet<>();
                     for (int k = 0; k < n; k++) {
+                        com.wayfare.entity.User author = authors.get((int) ((p.getId() * 13L + k * 29L) % authors.size()));
+                        if (author == null || author.getId() == null || !usedAuthorIds.add(author.getId())) {
+                            continue;
+                        }
+                        if (reviewRepository.existsByPlaceIdAndAuthorId(p.getId(), author.getId())) {
+                            continue;
+                        }
                         int jitter = new int[]{0, 1, 0, 0, -1, 1, 0}[(int) ((p.getId() + k * 31L) % 7)];
                         int rating = Math.max(1, Math.min(5, (int) Math.round(base + jitter)));
-                        com.wayfare.entity.User author = authors.get((int) ((p.getId() * 13L + k * 29L) % authors.size()));
                         newReviews.add(com.wayfare.entity.Review.builder()
                                 .place(p)
                                 .author(author)

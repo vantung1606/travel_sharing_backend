@@ -1,6 +1,8 @@
 package com.wayfare.repository;
 
 import com.wayfare.entity.Itinerary;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -27,8 +29,29 @@ public interface ItineraryRepository extends JpaRepository<Itinerary, Long> {
     @Query("SELECT i FROM Itinerary i LEFT JOIN FETCH i.creator ORDER BY i.createdAt DESC")
     List<Itinerary> findAllWithCreator();
 
+    @Query("SELECT COUNT(i) FROM Itinerary i WHERE i.isPublic = true OR i.isPublic IS NULL")
+    long countPublic();
+
     @Query("SELECT i FROM Itinerary i LEFT JOIN FETCH i.creator WHERE i.isPublic = true OR i.isPublic IS NULL ORDER BY i.createdAt DESC")
     List<Itinerary> findPublicWithCreator();
+
+    @Query(value = "SELECT i FROM Itinerary i LEFT JOIN FETCH i.creator WHERE i.isPublic = true OR i.isPublic IS NULL",
+            countQuery = "SELECT COUNT(i) FROM Itinerary i WHERE i.isPublic = true OR i.isPublic IS NULL")
+    Page<Itinerary> findPublicPage(Pageable pageable);
+
+    @Query(value = "SELECT DISTINCT i FROM Itinerary i WHERE i.creator.id = :userId "
+            + "OR EXISTS (SELECT 1 FROM ItineraryMember m WHERE m.itinerary = i AND m.user.id = :userId)",
+            countQuery = "SELECT COUNT(DISTINCT i) FROM Itinerary i WHERE i.creator.id = :userId "
+                    + "OR EXISTS (SELECT 1 FROM ItineraryMember m WHERE m.itinerary = i AND m.user.id = :userId)")
+    Page<Itinerary> findOwnedOrMemberPage(@Param("userId") Long userId, Pageable pageable);
+
+    @Query(value = "SELECT DISTINCT i FROM Itinerary i WHERE i.isPublic = true OR i.isPublic IS NULL "
+            + "OR i.creator.id = :userId "
+            + "OR EXISTS (SELECT 1 FROM ItineraryMember m WHERE m.itinerary = i AND m.user.id = :userId)",
+            countQuery = "SELECT COUNT(DISTINCT i) FROM Itinerary i WHERE i.isPublic = true OR i.isPublic IS NULL "
+                    + "OR i.creator.id = :userId "
+                    + "OR EXISTS (SELECT 1 FROM ItineraryMember m WHERE m.itinerary = i AND m.user.id = :userId)")
+    Page<Itinerary> findPublicOwnedOrMemberPage(@Param("userId") Long userId, Pageable pageable);
 
     @Query("SELECT MONTH(i.createdAt) as month, YEAR(i.createdAt) as year, COUNT(i) as count " +
            "FROM Itinerary i WHERE i.createdAt >= :startDate " +

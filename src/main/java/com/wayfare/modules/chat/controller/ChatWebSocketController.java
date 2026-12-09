@@ -26,6 +26,7 @@ public class ChatWebSocketController {
         private String content;
         private String messageType; // TEXT, IMAGE, VIDEO, LOCATION
         private String email;
+        private String clientMessageId;
     }
 
     @Data
@@ -47,54 +48,63 @@ public class ChatWebSocketController {
     }
 
     @MessageMapping("/chat.sendMessage")
-    public void handleIncomingMessage(@Payload WebSocketMessagePayload payload) {
+    public void handleIncomingMessage(@Payload WebSocketMessagePayload payload, java.security.Principal principal) {
         if (payload == null || payload.getRoomId() == null || payload.getContent() == null || payload.getContent().isBlank()) {
             log.warn("Invalid WebSocket message payload received");
             return;
         }
-
-        if (payload.getEmail() == null || payload.getEmail().isBlank()) {
-            log.warn("Rejecting WebSocket message: Sender email is required");
+        if (principal == null || principal.getName() == null || principal.getName().isBlank()) {
+            log.warn("Rejecting WebSocket message: authenticated principal required");
             return;
         }
 
-        String email = payload.getEmail().trim();
+        String email = principal.getName().trim();
         User user;
         try {
             user = chatService.resolveUser(email);
         } catch (Exception e) {
-            log.warn("WebSocket message sender not found for email {}: {}", email, e.getMessage());
+            log.warn("WebSocket message sender not found for principal {}: {}", email, e.getMessage());
             return;
         }
-
-        log.info("Processing WebSocket message from {} to room {}: type={}", email, payload.getRoomId(), payload.getMessageType());
 
         SendMessageRequest request = SendMessageRequest.builder()
                 .content(payload.getContent())
                 .messageType(payload.getMessageType() != null ? payload.getMessageType() : "TEXT")
+                .clientMessageId(payload.getClientMessageId())
                 .build();
 
-        // ChatService internally broadcasts to /topic/room.{roomId}
         ChatMessageDto sent = chatService.sendMessage(payload.getRoomId(), user, request);
         log.info("WebSocket message processed and broadcasted with ID: {}", sent.getId());
     }
 
     @MessageMapping("/chat.typing")
-    public void handleTyping(@Payload TypingPayload payload) {
-        if (payload == null || payload.getRoomId() == null) {
+    public void handleTyping(@Payload TypingPayload payload, java.security.Principal principal) {
+        if (payload == null || payload.getRoomId() == null || principal == null || principal.getName() == null) {
             return;
         }
-        log.debug("Received typing event for room {}: email={}, isTyping={}", payload.getRoomId(), payload.getEmail(), payload.getIsTyping());
+        User user;
+        try {
+            user = chatService.resolveUser(principal.getName().trim());
+        } catch (Exception e) {
+            log.warn("Typing sender not found: {}", e.getMessage());
+            return;
+        }
+        if (!chatService.isActiveRoomMember(payload.getRoomId(), user)) {
+            return;
+        }
+        payload.setUserId(user.getId());
+        payload.setEmail(user.getEmail());
+        payload.setUserName(user.getFullName());
         messagingTemplate.convertAndSend("/topic/room." + payload.getRoomId() + "/typing", payload);
     }
 
     @MessageMapping("/chat.read")
-    public void handleReadReceipt(@Payload ReadReceiptPayload payload) {
-        if (payload == null || payload.getRoomId() == null || payload.getEmail() == null || payload.getEmail().isBlank()) {
+    public void handleReadReceipt(@Payload ReadReceiptPayload payload, java.security.Principal principal) {
+        if (payload == null || payload.getRoomId() == null || principal == null) {
             return;
         }
         try {
-            User user = chatService.resolveUser(payload.getEmail().trim());
+            User user = chatService.resolveUser(principal.getName().trim());
             chatService.markRoomAsRead(payload.getRoomId(), user);
         } catch (Exception e) {
             log.warn("Failed to process WebSocket read receipt: {}", e.getMessage());

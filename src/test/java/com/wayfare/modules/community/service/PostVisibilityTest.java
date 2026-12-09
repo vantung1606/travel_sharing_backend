@@ -25,6 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -71,11 +72,8 @@ class PostVisibilityTest {
     @Test
     void anonymousFeedContainsOnlyPublicPosts() {
         User author = user(1);
-        when(postRepository.findByStatusOrderByCreatedAtDesc("ACTIVE")).thenReturn(List.of(
-                post(1, author, "PUBLIC"),
-                post(2, author, "FRIENDS"),
-                post(3, author, "PRIVATE")
-        ));
+        when(postRepository.findVisibleCommunityFeed(isNull(), isNull(), isNull(), isNull(), any()))
+                .thenReturn(new org.springframework.data.domain.PageImpl<>(List.of(post(1, author, "PUBLIC"))));
 
         var result = postService.getCommunityPosts(null, null, null);
 
@@ -87,16 +85,29 @@ class PostVisibilityTest {
         User author = user(1);
         User follower = user(2);
         when(userRepository.findByEmail(follower.getEmail())).thenReturn(Optional.of(follower));
-        when(userFollowRepository.existsByFollowerIdAndFollowingId(2L, 1L)).thenReturn(true);
-        when(postRepository.findByStatusOrderByCreatedAtDesc("ACTIVE")).thenReturn(List.of(
-                post(1, author, "PUBLIC"),
-                post(2, author, "FRIENDS"),
-                post(3, author, "PRIVATE")
-        ));
+        when(postRepository.findVisibleCommunityFeed(eq(2L), isNull(), isNull(), isNull(), any()))
+                .thenReturn(new org.springframework.data.domain.PageImpl<>(List.of(
+                        post(1, author, "PUBLIC"),
+                        post(2, author, "FRIENDS")
+                )));
 
         var result = postService.getCommunityPosts(null, null, follower.getEmail());
 
         assertEquals(List.of(1L, 2L), result.stream().map(dto -> dto.getId()).toList());
+    }
+
+    @Test
+    void oneWayFollowCannotSeeFriendsPosts() {
+        User author = user(1);
+        User viewer = user(2);
+        Post friendsPost = post(9, author, "FRIENDS");
+        when(postRepository.findById(9L)).thenReturn(Optional.of(friendsPost));
+        when(userRepository.findByEmail(viewer.getEmail())).thenReturn(Optional.of(viewer));
+        when(userFollowRepository.existsByFollowerIdAndFollowingId(2L, 1L)).thenReturn(true);
+        when(userFollowRepository.existsByFollowerIdAndFollowingId(1L, 2L)).thenReturn(false);
+
+        assertThrows(ResourceNotFoundException.class,
+                () -> postService.getPostById(9L, viewer.getEmail()));
     }
 
     @Test
@@ -121,6 +132,7 @@ class PostVisibilityTest {
         when(postRepository.findById(9L)).thenReturn(Optional.of(friendsPost));
         when(userRepository.findByEmail(follower.getEmail())).thenReturn(Optional.of(follower));
         when(userFollowRepository.existsByFollowerIdAndFollowingId(2L, 1L)).thenReturn(true);
+        when(userFollowRepository.existsByFollowerIdAndFollowingId(1L, 2L)).thenReturn(true);
         when(postCommentRepository.findByPostIdOrderByCreatedAtAsc(9L)).thenReturn(List.of());
 
         assertTrue(postService.getPostComments(9L, follower.getEmail()).isEmpty());
@@ -145,6 +157,7 @@ class PostVisibilityTest {
         when(userRepository.findByEmail(sharer.getEmail())).thenReturn(Optional.of(sharer));
         when(postRepository.findById(9L)).thenReturn(Optional.of(post(9, author, "FRIENDS")));
         when(userFollowRepository.existsByFollowerIdAndFollowingId(2L, 1L)).thenReturn(true);
+        when(userFollowRepository.existsByFollowerIdAndFollowingId(1L, 2L)).thenReturn(true);
         CreatePostRequest request = CreatePostRequest.builder()
                 .title("Reshare")
                 .content("Caption")
