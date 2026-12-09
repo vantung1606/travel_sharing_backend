@@ -1,24 +1,13 @@
 # ==========================================
 # STAGE 1: Build Java Spring Boot Application
 # ==========================================
-FROM eclipse-temurin:21-jdk-alpine AS builder
+FROM maven:3.9.9-eclipse-temurin-21-alpine AS builder
 
 WORKDIR /build
 
-# Copy Maven wrapper and POM first for layer caching
-COPY mvnw .
-COPY .mvn .mvn
 COPY pom.xml .
-
-# Grant execute permission to mvnw
-RUN chmod +x ./mvnw
-
-# Pre-fetch dependencies
-RUN ./mvnw dependency:go-offline -B || true
-
-# Copy source code and package executable jar
 COPY src src
-RUN ./mvnw clean package -DskipTests -B
+RUN mvn -B -DskipTests clean package
 
 # ==========================================
 # STAGE 2: Lightweight Production Runtime
