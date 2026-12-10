@@ -54,6 +54,7 @@ public class PostDto {
     private Long itineraryBudget;
     private Integer itineraryPlacesCount;
     private Boolean itineraryIsAi;
+    private String itineraryCoverImageUrl;
 
     // Attached Place (Check-in Location)
     private Long placeId;

@@ -1223,6 +1223,7 @@ public class PostService {
                 .itineraryBudget(itin != null && itin.getBudgetTotal() != null ? itin.getBudgetTotal().longValue() : null)
                 .itineraryPlacesCount(itinPlacesCount)
                 .itineraryIsAi(itin != null ? itin.getIsAiGenerated() : false)
+                .itineraryCoverImageUrl(itin != null ? sanitizeMediaUrl(itin.getCoverImageUrl()) : null)
                 // Attached Place Check-in
                 .placeId(p.getPlace() != null ? p.getPlace().getId() : null)
                 .placeName(p.getPlace() != null ? p.getPlace().getName() : null)
