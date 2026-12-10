@@ -40,9 +40,7 @@ class AuthSecurityServiceTest {
     @Mock ObjectProvider<com.wayfare.modules.admin.service.PermissionService> permissionServiceProvider;
     @Mock PasswordResetTokenRepository passwordResetTokenRepository;
     @Mock ResendEmailService resendEmailService;
-    @Mock com.wayfare.repository.ItineraryRepository itineraryRepository;
-    @Mock com.wayfare.repository.PostRepository postRepository;
-    @Mock com.wayfare.repository.UserFollowRepository userFollowRepository;
+    @Mock com.wayfare.modules.user.service.UserTierSyncService userTierSyncService;
     @Mock TokenRevocationService tokenRevocationService;
     @Mock HttpServletRequest httpRequest;
 
@@ -54,8 +52,7 @@ class AuthSecurityServiceTest {
                 userRepository, roleRepository, passwordEncoder, activityLogService,
                 tokenProvider, googleOAuthService, permissionServiceProvider,
                 passwordResetTokenRepository, resendEmailService,
-                itineraryRepository, postRepository, userFollowRepository,
-                tokenRevocationService);
+                userTierSyncService, tokenRevocationService);
     }
 
     @Test

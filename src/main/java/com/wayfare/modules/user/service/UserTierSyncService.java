@@ -19,28 +19,56 @@ import java.util.List;
 @Slf4j
 public class UserTierSyncService {
 
+    public static final int XP_PER_ITINERARY = 60;
+    public static final int XP_PER_POST = 40;
+    public static final int XP_PER_FOLLOWER = 15;
+
     private final UserRepository userRepository;
     private final ItineraryRepository itineraryRepository;
     private final PostRepository postRepository;
     private final UserFollowRepository userFollowRepository;
 
-    public String computeEffectiveTier(User user) {
-        if (user == null) return "bronze";
-        boolean isAdmin = user.getRoles() != null && user.getRoles().stream()
+    public record TierSnapshot(
+            String tier,
+            long xp,
+            long itinerariesCount,
+            long postsCount,
+            long followersCount
+    ) {}
+
+    public static String tierFromXp(long xp) {
+        if (xp >= 800) return "diamond";
+        if (xp >= 400) return "gold";
+        if (xp >= 150) return "silver";
+        return "bronze";
+    }
+
+    public static long xpFromCounts(long itinerariesCount, long postsCount, long followersCount) {
+        return (itinerariesCount * XP_PER_ITINERARY) + (postsCount * XP_PER_POST) + (followersCount * XP_PER_FOLLOWER);
+    }
+
+    public boolean isAdmin(User user) {
+        return user != null && user.getRoles() != null && user.getRoles().stream()
                 .anyMatch(r -> r.getName() != null && r.getName().contains("ADMIN"));
-        if (isAdmin) return "diamond";
+    }
 
-        String dbRaw = user.getTier() != null ? user.getTier().trim().toLowerCase() : "bronze";
-        int dbLevel = "diamond".equals(dbRaw) ? 4 : ("gold".equals(dbRaw) ? 3 : ("silver".equals(dbRaw) ? 2 : 1));
+    public TierSnapshot snapshot(User user) {
+        if (user == null) {
+            return new TierSnapshot("bronze", 0L, 0L, 0L, 0L);
+        }
+        long itinerariesCount = user.getId() != null
+                ? itineraryRepository.countQualifyingByCreatorId(user.getId()) : 0L;
+        long postsCount = user.getId() != null
+                ? postRepository.countByAuthorIdAndStatus(user.getId(), "ACTIVE") : 0L;
+        long followersCount = user.getId() != null
+                ? userFollowRepository.countByFollowingId(user.getId()) : 0L;
+        long xp = xpFromCounts(itinerariesCount, postsCount, followersCount);
+        String tier = isAdmin(user) ? "diamond" : tierFromXp(xp);
+        return new TierSnapshot(tier, xp, itinerariesCount, postsCount, followersCount);
+    }
 
-        long itinsCount = user.getId() != null ? itineraryRepository.countByCreatorId(user.getId()) : 0L;
-        long postsCount = user.getId() != null ? postRepository.countByAuthorId(user.getId()) : 0L;
-        long followersCount = user.getId() != null ? userFollowRepository.countByFollowingId(user.getId()) : 0L;
-        long xp = (itinsCount * 60L) + (postsCount * 40L) + (followersCount * 15L);
-
-        int xpLevel = xp >= 800 ? 4 : (xp >= 400 ? 3 : (xp >= 150 ? 2 : 1));
-        int finalLevel = Math.max(dbLevel, xpLevel);
-        return finalLevel == 4 ? "diamond" : (finalLevel == 3 ? "gold" : (finalLevel == 2 ? "silver" : "bronze"));
+    public String computeEffectiveTier(User user) {
+        return snapshot(user).tier();
     }
 
     @Transactional
@@ -83,4 +111,3 @@ public class UserTierSyncService {
         }
     }
 }
-

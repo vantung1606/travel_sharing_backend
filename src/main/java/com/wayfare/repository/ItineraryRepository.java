@@ -20,6 +20,9 @@ public interface ItineraryRepository extends JpaRepository<Itinerary, Long> {
 
     long countByCreatorId(Long creatorId);
 
+    @Query("SELECT COUNT(i) FROM Itinerary i WHERE i.creator.id = :creatorId AND (i.status IS NULL OR UPPER(i.status) NOT IN ('CANCELLED', 'CANCELED', 'DRAFT'))")
+    long countQualifyingByCreatorId(@Param("creatorId") Long creatorId);
+
     @Query("SELECT i FROM Itinerary i LEFT JOIN FETCH i.creator WHERE i.creator = :creator ORDER BY i.createdAt DESC")
     List<Itinerary> findByCreatorOrderByCreatedAtDesc(@Param("creator") com.wayfare.entity.User creator);
 

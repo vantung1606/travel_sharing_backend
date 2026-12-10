@@ -20,6 +20,10 @@ public class AuthResponse {
     private String handle;
     private String avatar;
     private String tier;
+    private Long xp;
+    private Long itinerariesCount;
+    private Long postsCount;
+    private Long followersCount;
     private Set<String> roles;
     private Set<String> permissions;
 }

@@ -10,6 +10,7 @@ import com.wayfare.repository.ItineraryRepository;
 import com.wayfare.repository.PostRepository;
 import com.wayfare.repository.UserFollowRepository;
 import com.wayfare.repository.UserRepository;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -34,8 +35,15 @@ class UserProfileAudienceTest {
     @Mock NotificationService notificationService;
     @Mock PostService postService;
     @Mock PasswordEncoder passwordEncoder;
+    @Mock UserTierSyncService userTierSyncService;
 
     @InjectMocks UserFollowService userFollowService;
+
+    @BeforeEach
+    void stubTier() {
+        when(userTierSyncService.snapshot(any(User.class)))
+                .thenReturn(new UserTierSyncService.TierSnapshot("bronze", 0L, 0L, 0L, 0L));
+    }
 
     private User user(long id, String email) {
         return User.builder()

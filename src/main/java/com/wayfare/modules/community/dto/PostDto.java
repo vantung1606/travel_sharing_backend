@@ -85,6 +85,8 @@ public class PostDto {
         authorMap.put("handle", authorHandle != null ? authorHandle : "@wayfarer");
         authorMap.put("avatar", authorAvatar != null ? authorAvatar : "https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=300&q=80");
         authorMap.put("role", authorRole != null ? authorRole : "Phượt thủ tự do");
+        authorMap.put("tier", authorTier != null ? authorTier : "bronze");
+        authorMap.put("authorTier", authorTier != null ? authorTier : "bronze");
         return authorMap;
     }
 }

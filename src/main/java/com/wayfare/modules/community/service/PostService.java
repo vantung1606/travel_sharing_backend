@@ -95,19 +95,7 @@ public class PostService {
     }
 
     private String resolveAuthorTier(User author) {
-        if (author == null) return "bronze";
-        boolean isAdmin = author.getRoles() != null && author.getRoles().stream()
-                .anyMatch(r -> r.getName() != null && r.getName().contains("ADMIN"));
-        if (isAdmin) return "diamond";
-        String dbRaw = author.getTier() != null ? author.getTier().trim().toLowerCase() : "bronze";
-        int dbLevel = "diamond".equals(dbRaw) ? 4 : ("gold".equals(dbRaw) ? 3 : ("silver".equals(dbRaw) ? 2 : 1));
-        long itinsCount = author.getId() != null ? itineraryRepository.countByCreatorId(author.getId()) : 0L;
-        long postsCount = author.getId() != null ? postRepository.countByAuthorId(author.getId()) : 0L;
-        long followersCount = author.getId() != null ? userFollowRepository.countByFollowingId(author.getId()) : 0L;
-        long xp = (itinsCount * 60L) + (postsCount * 40L) + (followersCount * 15L);
-        int xpLevel = xp >= 800 ? 4 : (xp >= 400 ? 3 : (xp >= 150 ? 2 : 1));
-        int finalLevel = Math.max(dbLevel, xpLevel);
-        return finalLevel == 4 ? "diamond" : (finalLevel == 3 ? "gold" : (finalLevel == 2 ? "silver" : "bronze"));
+        return userTierSyncService.computeEffectiveTier(author);
     }
 
     private boolean isModerationLocked(String status) {

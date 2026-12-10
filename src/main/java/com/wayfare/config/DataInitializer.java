@@ -1156,19 +1156,7 @@ public class DataInitializer implements CommandLineRunner {
                     user = userRepository.save(builder.build());
                     log.info("Created user account: {} (tier: {}, pass: 123456)", email, user.getTier());
                 } else {
-                    // Chuẩn DUY NHẤT mọi môi trường: KHÔNG đụng mật khẩu user có sẵn và
-                    // KHÔNG tự cấp lại role (quyền chỉ thay đổi qua Admin Portal — Princípio
-                    // "local == prod": seed không đè thay đổi của người quản trị).
-                    if (userIndex == 1) {
-                        user.setTier("diamond");
-                    } else if (userIndex == 2) {
-                        user.setTier("gold");
-                    } else if (userIndex == 3) {
-                        user.setTier("silver");
-                    } else {
-                        user.setTier("bronze");
-                    }
-                    user = userRepository.save(user);
+                    // User đã tồn tại: không đè mật khẩu, role, hay tier (tier do XP thật).
                 }
                 userMap.put(userIndex, user);
             }

@@ -79,6 +79,8 @@ public interface PostRepository extends JpaRepository<Post, Long> {
 
     long countByAuthorId(Long authorId);
 
+    long countByAuthorIdAndStatus(Long authorId, String status);
+
     List<Post> findByReportsCountGreaterThanOrderByReportsCountDesc(Integer count);
 
     @Query("SELECT DISTINCT p FROM Post p LEFT JOIN FETCH p.author LEFT JOIN FETCH p.itinerary WHERE " +

@@ -42,6 +42,7 @@ public class AdminUserService {
     private final ActivityLogService activityLogService;
     private final NotificationService notificationService;
     private final PermissionService permissionService;
+    private final com.wayfare.modules.user.service.UserTierSyncService userTierSyncService;
 
     @Transactional(readOnly = true)
     public Page<UserDto> getUsers(String keyword, String role, String status, Pageable pageable) {
@@ -350,33 +351,10 @@ public class AdminUserService {
 
         boolean isBanned = "LOCKED".equalsIgnoreCase(u.getStatus()) || Boolean.TRUE.equals(u.getIsLocked());
 
-        int realPostsCount = 0;
-        try {
-            realPostsCount = postRepository.findByAuthorOrderByCreatedAtDesc(u).size();
-        } catch (Exception e) {
-            log.warn("Could not calculate realPostsCount for user {}: {}", u.getId(), e.getMessage());
-        }
-
-        int realTripsCount = 0;
-        try {
-            realTripsCount = itineraryRepository.findByCreatorOrderByCreatedAtDesc(u).size();
-        } catch (Exception e) {
-            log.warn("Could not calculate realTripsCount for user {}: {}", u.getId(), e.getMessage());
-        }
-
-        long followersCount = 0L;
-        try {
-            followersCount = u.getId() != null ? userFollowRepository.countByFollowingId(u.getId()) : 0L;
-        } catch (Exception e) {
-            log.warn("Could not calculate followersCount for user {}: {}", u.getId(), e.getMessage());
-        }
-
-        String dbRaw = u.getTier() != null && !u.getTier().isBlank() ? u.getTier().trim().toLowerCase() : "bronze";
-        int dbLevel = "diamond".equals(dbRaw) ? 4 : ("gold".equals(dbRaw) ? 3 : ("silver".equals(dbRaw) ? 2 : 1));
-        long xp = (realTripsCount * 60L) + (realPostsCount * 40L) + (followersCount * 15L);
-        int xpLevel = xp >= 800 ? 4 : (xp >= 400 ? 3 : (xp >= 150 ? 2 : 1));
-        int finalLevel = roleNames.contains("ROLE_ADMIN") ? 4 : Math.max(dbLevel, xpLevel);
-        String resolvedTier = finalLevel == 4 ? "diamond" : (finalLevel == 3 ? "gold" : (finalLevel == 2 ? "silver" : "bronze"));
+        var snap = userTierSyncService.snapshot(u);
+        int realPostsCount = (int) snap.postsCount();
+        int realTripsCount = (int) snap.itinerariesCount();
+        String resolvedTier = snap.tier();
 
         return UserDto.builder()
                 .id(u.getId())
