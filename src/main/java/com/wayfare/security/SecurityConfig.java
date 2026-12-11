@@ -64,8 +64,8 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.GET, "/api/users/*/following").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/users/*/followers").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/users/following/ids").permitAll()
-                // Danh mục tỉnh thành công khai; dấu chân riêng (/visited) vẫn cần đăng nhập
-                .requestMatchers(HttpMethod.GET, "/api/provinces").permitAll()
+                // Danh mục tỉnh thành & dấu chân hồ sơ công khai; check-in (/visited) vẫn cần đăng nhập
+                .requestMatchers(HttpMethod.GET, "/api/provinces", "/api/provinces/users/*/visited").permitAll()
                 // Admin & moderator operations (method-level @PreAuthorize on each controller
                 // keeps sensitive areas like user management / stats restricted to ADMIN only)
                 .requestMatchers("/api/admin/**").hasAnyAuthority("ROLE_ADMIN", "ROLE_MODERATOR")

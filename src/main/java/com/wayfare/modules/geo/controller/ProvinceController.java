@@ -39,6 +39,13 @@ public class ProvinceController {
                 provinceService.getVisitedProvinces(authentication.getName())));
     }
 
+    @GetMapping("/users/{userId}/visited")
+    public ResponseEntity<ApiResponse<List<String>>> getVisitedProvincesByUser(@PathVariable Long userId) {
+        log.info("REST request to fetch public visited provinces for userId={}", userId);
+        return ResponseEntity.ok(ApiResponse.success("Lấy dấu chân tỉnh thành thành công",
+                provinceService.getVisitedProvincesByUserId(userId)));
+    }
+
     @PutMapping("/{code}/visited")
     public ResponseEntity<ApiResponse<List<String>>> setVisitedProvinces(
             @PathVariable String code,

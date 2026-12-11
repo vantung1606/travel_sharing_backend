@@ -1050,7 +1050,7 @@ public class DataInitializer implements CommandLineRunner {
                         prov("VN02", "Hải Phòng", "north", "hải phòng,hai phong,haiphong,hải dương,hai duong,cát bà,đồ sơn"),
                         prov("VN03", "Quảng Ninh", "north", "quảng ninh,quang ninh,hạ long,ha long,cô tô,yên tử"),
                         prov("VN04", "Lào Cai", "north", "lào cai,lao cai,yên bái,yen bai,sa pa,sapa,fansipan,mù cang chải,thác bà"),
-                        prov("VN05", "Điện Biên", "north", "điện biên,dien biên,mường thanh,a1"),
+                        prov("VN05", "Điện Biên", "north", "điện biên,dien bien,mường thanh,a1"),
                         prov("VN06", "Lai Châu", "north", "lai châu,lai chau,ô quy hồ,sin suối hồ"),
                         prov("VN07", "Sơn La", "north", "sơn la,son la,mộc châu,moc chau,tà xùa,ta xua"),
                         prov("VN08", "Tuyên Quang", "north", "tuyên quang,tuyen quang,hà giang,ha giang,mã pí lèng,đồng văn,lũng cú,na hang"),
@@ -1065,17 +1065,17 @@ public class DataInitializer implements CommandLineRunner {
                         // MIEN TRUNG (8)
                         prov("VN16", "Thanh Hóa", "central", "thanh hóa,thanh hoa,sầm sơn"),
                         prov("VN17", "Nghệ An", "central", "nghệ an,nghe an,vinh,cửa lò"),
-                        prov("VN18", "Hà Tĩnh", "central", "hà tĩnh,ha tinh,bãi biển từng"),
+                        prov("VN18", "Hà Tĩnh", "central", "hà tĩnh,ha tinh,thiên cầm,ngã ba đồng lộc"),
                         prov("VN19", "Quảng Trị", "central", "quảng trị,quang tri,quảng bình,quang binh,đồng hới,phong nha"),
                         prov("VN20", "Huế", "central", "huế,hue,thừa thiên,thừa thiên huế"),
-                        prov("VN21", "Đà Nẵng", "central", "đà nẵng,da nang,danang,quảng nam,quang nam,hội an,hoi an,bà na,tam kỳ"),
+                        prov("VN21", "Đà Nẵng", "central", "đà nẵng,da nang,danang,quảng nam,quang nam,hội an,hoi an,bà nà,ba na,tam kỳ"),
                         prov("VN22", "Quảng Ngãi", "central", "quảng ngãi,quang ngai,kon tum,đăk tô"),
                         prov("VN23", "Khánh Hòa", "central", "khánh hòa,khanh hoa,nha trang,ninh thuận,ninh thuan"),
 
                         // TAY NGUYEN (3)
                         prov("VN24", "Gia Lai", "highlands", "gia lai,bình định,binh dinh,quy nhơn,pleiku"),
                         prov("VN25", "Đắk Lắk", "highlands", "đắk lắk,dak lak,phú yên,phu yen,tuy hòa"),
-                        prov("VN26", "Lâm Đồng", "highlands", "lâm đồng,lam dong,bình thuận,binh thuan,phan thiết,đắk nông,dak nong"),
+                        prov("VN26", "Lâm Đồng", "highlands", "lâm đồng,lam dong,đà lạt,da lat,dalat,bình thuận,binh thuan,phan thiết,đắk nông,dak nong"),
 
                         // MIEN NAM (8)
                         prov("VN27", "TP. Hồ Chí Minh", "south", "hồ chí minh,ho chi minh,sài gòn,saigon,hcm,bà rịa,vũng tàu,bình dương,bình phước"),

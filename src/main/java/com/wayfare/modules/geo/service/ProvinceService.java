@@ -33,10 +33,19 @@ public class ProvinceService {
     }
 
     /** Các tỉnh mà user đã đánh dấu "đã đặt chân tới" — lưu trong bảng user_provinces_visited. */
-    @Transactional
+    @Transactional(readOnly = true)
     public List<String> getVisitedProvinces(String email) {
         User user = requireUser(email);
         return userProvinceVisitRepository.findByUserIdOrderByVisitedAtDesc(user.getId()).stream()
+                .map(UserProvinceVisit::getProvinceCode)
+                .toList();
+    }
+
+    /** Xem dấu chân du lịch công khai của một user theo userId (dùng khi xem trang cá nhân). */
+    @Transactional(readOnly = true)
+    public List<String> getVisitedProvincesByUserId(Long userId) {
+        if (userId == null) return List.of();
+        return userProvinceVisitRepository.findByUserIdOrderByVisitedAtDesc(userId).stream()
                 .map(UserProvinceVisit::getProvinceCode)
                 .toList();
     }
