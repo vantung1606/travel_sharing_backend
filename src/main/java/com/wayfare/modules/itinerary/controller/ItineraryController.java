@@ -202,6 +202,19 @@ public class ItineraryController {
         return ResponseEntity.ok(ApiResponse.success("Đã thêm thành viên vào chuyến đi!", member));
     }
 
+    @PatchMapping("/{id}/members/{userId}")
+    public ResponseEntity<ApiResponse<ItineraryMemberDto>> updateMemberRole(
+            @PathVariable Long id,
+            @PathVariable Long userId,
+            @RequestBody Map<String, String> request,
+            Authentication authentication) {
+        String requesterEmail = requireAuthEmail(authentication);
+        String role = request.getOrDefault("role", "VIEWER");
+        log.info("REST request to update member userId {} role to {} in itinerary {} by {}", userId, role, id, requesterEmail);
+        ItineraryMemberDto updated = itineraryService.updateMemberRole(id, userId, role, requesterEmail);
+        return ResponseEntity.ok(ApiResponse.success("Đã cập nhật quyền thành viên!", updated));
+    }
+
     @DeleteMapping("/{id}/members/{userId}")
     public ResponseEntity<ApiResponse<Void>> removeMember(
             @PathVariable Long id,

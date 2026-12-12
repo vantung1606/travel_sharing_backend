@@ -663,6 +663,30 @@ public class ItineraryService {
     }
 
     @Transactional
+    public ItineraryMemberDto updateMemberRole(Long itineraryId, Long userId, String role, String requesterEmail) {
+        log.info("Updating member userId {} role to {} in itinerary {} by {}", userId, role, itineraryId, requesterEmail);
+        Itinerary itinerary = itineraryRepository.findById(itineraryId)
+                .orElseThrow(() -> new ResourceNotFoundException("Itinerary not found with id: " + itineraryId));
+
+        User requester = getUserByEmail(requesterEmail);
+        boolean isOwner = itinerary.getCreator() != null && itinerary.getCreator().getId().equals(requester.getId());
+        if (!isOwner) {
+            throw new IllegalArgumentException("Chỉ chủ sở hữu lịch trình mới có quyền thay đổi vai trò thành viên.");
+        }
+        if (itinerary.getCreator() != null && itinerary.getCreator().getId().equals(userId)) {
+            throw new IllegalArgumentException("Không thể thay đổi vai trò của chủ sở hữu chuyến đi.");
+        }
+
+        String normalizedRole = normalizeInviteRole(role);
+        ItineraryMember member = itineraryMemberRepository.findByItineraryIdAndUserId(itineraryId, userId)
+                .orElseThrow(() -> new ResourceNotFoundException("Thành viên không tồn tại trong chuyến đi này."));
+
+        member.setRole(normalizedRole);
+        ItineraryMember saved = itineraryMemberRepository.save(member);
+        return mapMemberToDto(saved);
+    }
+
+    @Transactional
     public ItineraryExpenseDto addExpense(Long itineraryId, ItineraryExpenseDto dto, String payerEmail) {
         log.info("Adding expense {} for itinerary {} by {}", dto.getAmount(), itineraryId, payerEmail);
         Itinerary itinerary = itineraryRepository.findById(itineraryId)
