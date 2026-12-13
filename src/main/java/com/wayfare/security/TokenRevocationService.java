@@ -1,7 +1,9 @@
 package com.wayfare.security;
 
-import com.wayfare.entity.RevokedAccessToken;
-import com.wayfare.repository.RevokedAccessTokenRepository;
+import com.wayfare.entity.RefreshToken;
+import com.wayfare.entity.User;
+import com.wayfare.repository.RefreshTokenRepository;
+import com.wayfare.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -21,7 +23,10 @@ import java.util.HexFormat;
 @Slf4j
 public class TokenRevocationService {
 
-    private final RevokedAccessTokenRepository revokedAccessTokenRepository;
+    private static final String REVOKED_PREFIX = "REVOKED_AT:";
+
+    private final RefreshTokenRepository refreshTokenRepository;
+    private final UserRepository userRepository;
 
     public String hashToken(String rawToken) {
         try {
@@ -38,16 +43,23 @@ public class TokenRevocationService {
         if (!StringUtils.hasText(rawToken) || userId == null) {
             return;
         }
-        String hash = hashToken(rawToken);
-        if (revokedAccessTokenRepository.existsByTokenHash(hash)) {
+        String key = REVOKED_PREFIX + hashToken(rawToken);
+        if (refreshTokenRepository.existsByTokenAndIsRevokedTrue(key)) {
+            return;
+        }
+        User userRef = userRepository.findById(userId).orElse(null);
+        if (userRef == null) {
+            log.warn("Skip revoking token for unknown userId={}", userId);
             return;
         }
         Instant expiry = expiresAt != null ? expiresAt.toInstant() : Instant.now().plusSeconds(86400);
-        revokedAccessTokenRepository.save(RevokedAccessToken.builder()
-                .tokenHash(hash)
-                .userId(userId)
-                .expiresAt(expiry)
+        refreshTokenRepository.save(RefreshToken.builder()
+                .token(key)
+                .user(userRef)
+                .expiryDate(expiry)
+                .isRevoked(true)
                 .build());
+        log.info("Revoked access token in refresh_tokens for userId={}", userId);
     }
 
     @Transactional(readOnly = true)
@@ -55,12 +67,12 @@ public class TokenRevocationService {
         if (!StringUtils.hasText(rawToken)) {
             return false;
         }
-        return revokedAccessTokenRepository.existsByTokenHash(hashToken(rawToken));
+        return refreshTokenRepository.existsByTokenAndIsRevokedTrue(REVOKED_PREFIX + hashToken(rawToken));
     }
 
     @Scheduled(fixedDelay = 3_600_000)
     @Transactional
     public void cleanupExpired() {
-        revokedAccessTokenRepository.deleteByExpiresAtBefore(Instant.now());
+        refreshTokenRepository.deleteByIsRevokedTrueAndExpiryDateBefore(Instant.now());
     }
 }
