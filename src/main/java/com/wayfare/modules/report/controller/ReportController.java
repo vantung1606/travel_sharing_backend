@@ -104,7 +104,7 @@ public class ReportController {
         };
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','REPORTS_RESOLVE','REPORTS_DISMISS')")
     @DeleteMapping("/admin/{id}")
     public ResponseEntity<ApiResponse<Void>> deleteReport(
             @PathVariable Long id,

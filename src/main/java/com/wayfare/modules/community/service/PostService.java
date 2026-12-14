@@ -1119,8 +1119,11 @@ public class PostService {
 
         User currentUser = requireUser(currentUserEmail);
         boolean isAdmin = currentUser.getRoles() != null && currentUser.getRoles().stream().anyMatch(r -> r.getName().contains("ADMIN"));
+        var auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+        boolean hasDeletePermission = auth != null && auth.getAuthorities() != null && auth.getAuthorities().stream()
+                .anyMatch(a -> "POSTS_DELETE".equals(a.getAuthority()));
 
-        if (!post.getAuthor().getId().equals(currentUser.getId()) && !isAdmin) {
+        if (!post.getAuthor().getId().equals(currentUser.getId()) && !isAdmin && !hasDeletePermission) {
             throw new RuntimeException("Bạn không có quyền xóa bài viết này!");
         }
 
