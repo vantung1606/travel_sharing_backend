@@ -52,6 +52,7 @@ public class ItineraryService {
     private final NotificationService notificationService;
     private final ActivityLogService activityLogService;
     private final com.wayfare.repository.PostRepository postRepository;
+    private final com.wayfare.repository.ChatRoomRepository chatRoomRepository;
     private final com.wayfare.modules.user.service.UserTierSyncService userTierSyncService;
 
     @Transactional(readOnly = true)
@@ -452,8 +453,9 @@ public class ItineraryService {
             );
         }
 
-        // Unlink any community posts referencing this itinerary so FK doesn't fail
+        // Unlink any community posts and chat rooms referencing this itinerary so FK doesn't fail
         postRepository.unlinkItinerary(id);
+        chatRoomRepository.unlinkItinerary(id);
 
         // Cascade delete child entities
         itineraryMemberRepository.deleteByItineraryId(id);

@@ -101,6 +101,7 @@ public class AdminUserService {
         } else {
             user.setStatus("LOCKED");
             user.setIsLocked(true);
+            user.setTokenInvalidBefore(java.time.LocalDateTime.now());
             log.info("User id: {} locked/banned successfully.", userId);
         }
 
