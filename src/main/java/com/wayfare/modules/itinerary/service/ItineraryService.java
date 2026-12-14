@@ -174,7 +174,7 @@ public class ItineraryService {
         }
         boolean isAdminViewer = viewer.getRoles() != null && viewer.getRoles().stream()
                 .anyMatch(r -> "ROLE_ADMIN".equalsIgnoreCase(r.getName()));
-        if (isAdminViewer) {
+        if (isAdminViewer || hasAuthorityFor(viewerEmail, "ITINERARIES_VIEW")) {
             return toPagedResponse(itineraryRepository.findAll(pageable)
                     .map(i -> mapToSummaryDto(i, true)));
         }

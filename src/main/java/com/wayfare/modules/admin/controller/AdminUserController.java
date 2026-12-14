@@ -115,7 +115,7 @@ public class AdminUserController {
     }
 
     @PostMapping
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN', 'USERS_LOCK', 'USERS_ASSIGN_ROLE')")
     public ResponseEntity<ApiResponse<UserDto>> createUser(
             @RequestBody RegisterRequest request,
             @RequestParam(value = "role", required = false, defaultValue = "ROLE_USER") String role) {
@@ -128,7 +128,7 @@ public class AdminUserController {
      * Cấp / gỡ badge Xác thực cho người dùng (chỉ ADMIN)
      */
     @PutMapping("/{id}/verified")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN', 'USERS_LOCK', 'USERS_ASSIGN_ROLE')")
     public ResponseEntity<ApiResponse<UserDto>> setUserVerified(
             @PathVariable Long id,
             @RequestBody Map<String, Boolean> payload,
@@ -146,7 +146,7 @@ public class AdminUserController {
      * Đặt lại mật khẩu (chỉ ADMIN)
      */
     @PutMapping("/{id}/reset-password")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN', 'USERS_LOCK', 'USERS_ASSIGN_ROLE')")
     public ResponseEntity<ApiResponse<Map<String, Object>>> resetPassword(
             @PathVariable Long id,
             Authentication authentication,

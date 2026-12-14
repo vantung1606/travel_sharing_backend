@@ -97,10 +97,12 @@ public class ReviewService {
 
         boolean isAdmin = user.getRoles() != null && user.getRoles().stream()
                 .anyMatch(r -> r.getName().equalsIgnoreCase("ROLE_ADMIN"));
+        boolean canModerateReviews = permissionService.hasPermission(userEmail, "REVIEWS_HIDE")
+                || permissionService.hasPermission(userEmail, "REVIEWS_RESTORE");
 
         boolean isAuthor = review.getAuthor() != null && review.getAuthor().getId().equals(user.getId());
 
-        if (!isAdmin && !isAuthor) {
+        if (!isAdmin && !canModerateReviews && !isAuthor) {
             throw new IllegalArgumentException("Bạn chỉ có quyền chỉnh sửa đánh giá do chính mình tạo ra!");
         }
 

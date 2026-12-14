@@ -687,8 +687,11 @@ public class PostService {
         User currentUser = requireUser(currentUserEmail);
         boolean isAdmin = currentUser.getRoles() != null && currentUser.getRoles().stream()
                 .anyMatch(role -> "ROLE_ADMIN".equalsIgnoreCase(role.getName()));
+        var authToggle = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+        boolean canModeratePosts = authToggle != null && authToggle.getAuthorities() != null && authToggle.getAuthorities().stream()
+                .anyMatch(a -> "POSTS_HIDE".equals(a.getAuthority()) || "POSTS_RESTORE".equals(a.getAuthority()) || "POSTS_APPROVE".equals(a.getAuthority()));
 
-        if (!post.getAuthor().getId().equals(currentUser.getId()) && !isAdmin) {
+        if (!post.getAuthor().getId().equals(currentUser.getId()) && !isAdmin && !canModeratePosts) {
             throw new RuntimeException("Bạn không có quyền bật/tắt bình luận cho bài viết này!");
         }
 
@@ -997,8 +1000,11 @@ public class PostService {
         User currentUser = requireUser(currentUserEmail);
         boolean isAdmin = currentUser.getRoles() != null && currentUser.getRoles().stream()
                 .anyMatch(role -> "ROLE_ADMIN".equalsIgnoreCase(role.getName()));
+        var authUpdate = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+        boolean canModeratePosts = authUpdate != null && authUpdate.getAuthorities() != null && authUpdate.getAuthorities().stream()
+                .anyMatch(a -> "POSTS_HIDE".equals(a.getAuthority()) || "POSTS_RESTORE".equals(a.getAuthority()) || "POSTS_APPROVE".equals(a.getAuthority()));
 
-        if (!post.getAuthor().getId().equals(currentUser.getId()) && !isAdmin) {
+        if (!post.getAuthor().getId().equals(currentUser.getId()) && !isAdmin && !canModeratePosts) {
             throw new RuntimeException("Bạn không có quyền chỉnh sửa bài viết của người khác!");
         }
 
