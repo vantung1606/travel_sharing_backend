@@ -39,7 +39,7 @@ public class PermissionService {
 
     public void clearUserCache(String email) {
         if (email != null) {
-            permissionCache.remove(email);
+            permissionCache.remove(email.toLowerCase().trim());
         }
     }
 
@@ -232,13 +232,14 @@ public class PermissionService {
         if (email == null || email.isBlank()) {
             return Collections.emptySet();
         }
+        String normalizedEmail = email.toLowerCase().trim();
 
-        CacheEntry cached = permissionCache.get(email);
+        CacheEntry cached = permissionCache.get(normalizedEmail);
         if (cached != null && !cached.isExpired()) {
             return cached.permissions();
         }
 
-        Optional<User> userOpt = userRepository.findByEmail(email);
+        Optional<User> userOpt = userRepository.findByEmail(normalizedEmail);
         if (userOpt.isEmpty()) {
             return Collections.emptySet();
         }
@@ -269,7 +270,7 @@ public class PermissionService {
             effective.removeAll(denied);
         }
 
-        permissionCache.put(email, new CacheEntry(effective, System.currentTimeMillis()));
+        permissionCache.put(normalizedEmail, new CacheEntry(effective, System.currentTimeMillis()));
         return effective;
     }
 

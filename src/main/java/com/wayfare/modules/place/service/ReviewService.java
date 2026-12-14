@@ -1,5 +1,6 @@
 package com.wayfare.modules.place.service;
 
+import com.wayfare.modules.admin.service.PermissionService;
 import com.wayfare.modules.place.dto.CreateReviewRequest;
 import com.wayfare.modules.place.dto.ReviewDto;
 import com.wayfare.entity.Place;
@@ -27,6 +28,7 @@ public class ReviewService {
     private final ReviewRepository reviewRepository;
     private final PlaceRepository placeRepository;
     private final UserRepository userRepository;
+    private final PermissionService permissionService;
 
     @Transactional(readOnly = true)
     public List<ReviewDto> getReviewsByPlaceId(Long placeId) {
@@ -131,10 +133,11 @@ public class ReviewService {
 
         boolean isAdmin = user.getRoles() != null && user.getRoles().stream()
                 .anyMatch(r -> r.getName().equalsIgnoreCase("ROLE_ADMIN"));
+        boolean hasDeletePermission = permissionService.hasPermission(userEmail, "REVIEWS_DELETE");
 
         boolean isAuthor = review.getAuthor() != null && review.getAuthor().getId().equals(user.getId());
 
-        if (!isAdmin && !isAuthor) {
+        if (!isAdmin && !hasDeletePermission && !isAuthor) {
             throw new IllegalArgumentException("Bạn không có quyền xóa đánh giá này");
         }
 

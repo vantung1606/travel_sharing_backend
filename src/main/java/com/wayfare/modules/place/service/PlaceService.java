@@ -1,6 +1,7 @@
 package com.wayfare.modules.place.service;
 
 import com.wayfare.modules.admin.service.ActivityLogService;
+import com.wayfare.modules.admin.service.PermissionService;
 import com.wayfare.common.dto.PagedResponse;
 import com.wayfare.modules.place.dto.CreatePlaceRequest;
 import com.wayfare.modules.place.dto.PlaceDto;
@@ -40,6 +41,7 @@ public class PlaceService {
     private final AiPlaceModerationService aiPlaceModerationService;
     private final NotificationService notificationService;
     private final GeocodingService geocodingService;
+    private final PermissionService permissionService;
 
     @Transactional(readOnly = true)
     public List<PlaceDto> getAllPlaces(String city, String category, String status, String keyword) {
@@ -515,8 +517,9 @@ public class PlaceService {
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy người dùng: " + userEmail));
         boolean isAdmin = user.getRoles() != null && user.getRoles().stream()
                 .anyMatch(r -> r.getName().equalsIgnoreCase("ROLE_ADMIN"));
+        boolean hasDeletePermission = permissionService.hasPermission(userEmail, "PLACES_DELETE");
         boolean isOwner = place.getOwner() != null && place.getOwner().getId().equals(user.getId());
-        if (!isAdmin && !isOwner) {
+        if (!isAdmin && !hasDeletePermission && !isOwner) {
             throw new org.springframework.security.access.AccessDeniedException("Bạn không có quyền xóa địa điểm này");
         }
 

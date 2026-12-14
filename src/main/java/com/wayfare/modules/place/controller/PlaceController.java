@@ -112,7 +112,7 @@ public class PlaceController {
         return ResponseEntity.ok(ApiResponse.success("Lấy danh sách địa điểm chờ duyệt thành công", pending));
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','PLACES_UPDATE')")
     @PostMapping("/admin/geocode-missing")
     public ResponseEntity<ApiResponse<java.util.Map<String, Object>>> geocodeMissingPlaces() {
         log.info("REST request to geocode all places missing GPS coordinates");
@@ -183,7 +183,7 @@ public class PlaceController {
         return ResponseEntity.ok(ApiResponse.success("Cập nhật trạng thái nổi bật cho địa điểm thành công!", updated));
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN','PLACES_UPDATE','PLACES_APPROVE','PLACES_REJECT')")
     @PutMapping("/{id}/status")
     public ResponseEntity<ApiResponse<PlaceDto>> updatePlaceStatus(
             @PathVariable Long id,
