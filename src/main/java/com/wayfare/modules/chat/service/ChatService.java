@@ -297,6 +297,7 @@ public class ChatService {
             List<ChatMember> roomMembers = chatMemberRepository.findByChatRoomId(roomId);
             String preview = "IMAGE".equalsIgnoreCase(request.getMessageType()) ? "[Hình ảnh 📷]" :
                     "VIDEO".equalsIgnoreCase(request.getMessageType()) ? "[Video 🎬]" :
+                    "ITINERARY".equalsIgnoreCase(request.getMessageType()) ? extractItineraryPreview(request.getContent()) :
                     (request.getContent() != null && request.getContent().length() > 60
                             ? request.getContent().substring(0, 57) + "..."
                             : request.getContent());
@@ -756,6 +757,8 @@ public class ChatService {
                 lastMsgText = "[Video 🎬]";
             } else if ("LOCATION".equalsIgnoreCase(msg.getMessageType())) {
                 lastMsgText = "[Vị trí 📍]";
+            } else if ("ITINERARY".equalsIgnoreCase(msg.getMessageType())) {
+                lastMsgText = extractItineraryPreview(msg.getContent());
             } else if ("AI_RICH".equalsIgnoreCase(msg.getMessageType())) {
                 lastMsgText = extractAiReplyPreview(msg.getContent());
             } else {
@@ -823,6 +826,21 @@ public class ChatService {
                 .createdAt(m.getCreatedAt())
                 .isMe(currentUser != null ? isMe : null)
                 .build();
+    }
+
+    private String extractItineraryPreview(String rawContent) {
+        if (rawContent == null || rawContent.isBlank()) {
+            return "Đã gửi 1 lịch trình 🗺️";
+        }
+        try {
+            JsonNode node = objectMapper.readTree(rawContent);
+            String title = node.path("title").asText("");
+            if (!title.isBlank()) {
+                return "Đã gửi 1 lịch trình: " + title;
+            }
+        } catch (Exception ignored) {
+        }
+        return "Đã gửi 1 lịch trình 🗺️";
     }
 
     private String formatTime(LocalDateTime dt) {
