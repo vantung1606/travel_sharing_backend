@@ -524,6 +524,7 @@ public class PlaceService {
         }
 
         // Unlink and cascade delete dependent foreign key references to prevent DataIntegrityViolationException
+        placeRepository.unlinkPostsByPlaceId(id);
         placeRepository.unlinkItineraryDetails(id);
         placeRepository.deleteReviewsByPlaceId(id);
         placeRepository.deleteSavedPlacesByPlaceId(id);

@@ -70,6 +70,10 @@ public interface PlaceRepository extends JpaRepository<Place, Long> {
     );
 
     @org.springframework.data.jpa.repository.Modifying
+    @Query("UPDATE Post p SET p.place = NULL WHERE p.place.id = :placeId")
+    void unlinkPostsByPlaceId(@org.springframework.data.repository.query.Param("placeId") Long placeId);
+
+    @org.springframework.data.jpa.repository.Modifying
     @Query("UPDATE ItineraryDetail id SET id.place = NULL WHERE id.place.id = :placeId")
     void unlinkItineraryDetails(@org.springframework.data.repository.query.Param("placeId") Long placeId);
 
