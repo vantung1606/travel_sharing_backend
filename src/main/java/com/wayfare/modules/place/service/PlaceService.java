@@ -178,6 +178,7 @@ public class PlaceService {
         if (owner != null && owner.getRoles() != null) {
             isAdmin = owner.getRoles().stream().anyMatch(r -> "ROLE_ADMIN".equalsIgnoreCase(r.getName()));
         }
+        boolean canPublishDirectly = isAdmin || (userEmail != null && permissionService.hasPermission(userEmail, "PLACES_APPROVE"));
 
         // Quyết định trạng thái khởi tạo và thẩm định AI:
         String initialStatus;
@@ -185,7 +186,7 @@ public class PlaceService {
         String aiModerationStatus;
         String aiModerationNote;
 
-        if (isAdmin && "ACTIVE".equalsIgnoreCase(request.getStatus())) {
+        if (canPublishDirectly && "ACTIVE".equalsIgnoreCase(request.getStatus())) {
             initialStatus = "ACTIVE";
             isVerifiedHost = true;
             aiModerationStatus = "APPROVED_BY_ADMIN";
@@ -233,7 +234,7 @@ public class PlaceService {
                         ? clampString(request.getCoverImageUrl(), 500)
                         : null)
                 .owner(owner)
-                .averageRating(BigDecimal.valueOf(5.0))
+                .averageRating(BigDecimal.ZERO)
                 .reviewCount(0)
                 .status(initialStatus)
                 .isVerifiedHost(isVerifiedHost)
