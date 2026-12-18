@@ -80,6 +80,15 @@ public class PostController {
         return ResponseEntity.ok(ApiResponse.success("Lấy thống kê địa điểm toàn hệ thống thành công", result));
     }
 
+    @GetMapping("/top-creators")
+    public ResponseEntity<ApiResponse<List<Map<String, Object>>>> getTopCreators(
+            @RequestParam(defaultValue = "10") int limit) {
+        int safeLimit = Math.max(1, Math.min(limit, 20));
+        log.info("REST request to get system-wide top community creators, limit={}", safeLimit);
+        List<Map<String, Object>> result = postService.getTopCreators(safeLimit);
+        return ResponseEntity.ok(ApiResponse.success("Lấy danh sách tác giả nổi bật thành công", result));
+    }
+
     @GetMapping("/my")
     public ResponseEntity<ApiResponse<List<PostDto>>> getMyPosts(Authentication authentication) {
         if (authentication == null || !authentication.isAuthenticated()

@@ -1412,6 +1412,29 @@ public class PostService {
         }
         return result;
     }
+
+    public List<Map<String, Object>> getTopCreators(int limit) {
+        log.info("Aggregating system-wide top community creators, limit={}", limit);
+        List<Object[]> rows = postRepository.findTopCreatorsAllTime(org.springframework.data.domain.PageRequest.of(0, limit));
+        List<Map<String, Object>> result = new ArrayList<>();
+        for (Object[] row : rows) {
+            Long authorId = row[0] instanceof Number ? ((Number) row[0]).longValue() : null;
+            if (authorId == null) continue;
+            String fullName = row[1] != null ? String.valueOf(row[1]).trim() : "Du khách Wayfare";
+            String handle = row[2] != null ? String.valueOf(row[2]).trim() : "";
+            String avatar = sanitizeMediaUrl(row[3] != null ? String.valueOf(row[3]).trim() : null);
+            long count = row[4] instanceof Number ? ((Number) row[4]).longValue() : 0L;
+
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("id", authorId);
+            item.put("fullName", fullName.isEmpty() ? "Du khách Wayfare" : fullName);
+            item.put("handle", handle);
+            item.put("avatar", avatar);
+            item.put("count", count);
+            result.add(item);
+        }
+        return result;
+    }
 }
 
 

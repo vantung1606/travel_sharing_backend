@@ -115,4 +115,12 @@ public interface PostRepository extends JpaRepository<Post, Long> {
            "GROUP BY TRIM(p.locationTag) " +
            "ORDER BY COUNT(p) DESC")
     List<Object[]> findTopLocationsAllTime(org.springframework.data.domain.Pageable pageable);
+
+    @Query("SELECT a.id, a.fullName, a.handle, a.avatarUrl, COUNT(p) " +
+           "FROM Post p JOIN p.author a " +
+           "WHERE p.status = 'ACTIVE' AND p.visibility = 'PUBLIC' AND p.sharedPost IS NULL " +
+           "AND a.status = 'ACTIVE' AND (a.isLocked IS NULL OR a.isLocked = false) " +
+           "GROUP BY a.id, a.fullName, a.handle, a.avatarUrl " +
+           "ORDER BY COUNT(p) DESC, COALESCE(SUM(p.likeCount), 0) DESC, MAX(p.createdAt) DESC")
+    List<Object[]> findTopCreatorsAllTime(org.springframework.data.domain.Pageable pageable);
 }
