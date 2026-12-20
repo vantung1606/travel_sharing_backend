@@ -158,6 +158,52 @@ class PostCommunityRegressionTest {
     }
 
     @Test
+    void commercialPostIsSavedPendingReviewWithAuthorAndAdminNotifications() {
+        User author = user(1);
+        String title = "Chính chủ bán đất";
+        String content = "Lô đất 100 m², giá 2 tỷ, liên hệ xem đất.";
+        var moderation = new AiContentModerationService(null).moderate(title, content, null, null);
+        when(userRepository.findByEmail(author.getEmail())).thenReturn(Optional.of(author));
+        when(aiContentModerationService.moderate(any(), any(), any(), any(), anyBoolean(), anyBoolean()))
+                .thenReturn(moderation);
+        when(postRepository.save(any(Post.class))).thenAnswer(inv -> {
+            Post saved = inv.getArgument(0);
+            saved.setId(44L);
+            return saved;
+        });
+
+        PostDto dto = postService.createPost(CreatePostRequest.builder().title(title).content(content).build(),
+                author.getEmail(), null);
+
+        assertEquals("PENDING_REVIEW", dto.getStatus());
+        assertEquals(45, dto.getAiSafetyScore());
+        assertEquals(moderation.getFlagReason(), dto.getAiFlagReason());
+        verify(reportRepository).save(any(com.wayfare.entity.Report.class));
+        verify(notificationService).sendNotification(eq(author), isNull(), eq("SYSTEM"), anyString(), anyString());
+        verify(notificationService).notifyAdmins(eq("POST_MODERATION"), anyString(), eq("/admin/reports"));
+    }
+
+    @Test
+    void editingActivePostIntoCommercialAdMovesItToPendingReview() {
+        User author = user(1);
+        Post active = post(5, author, "PUBLIC");
+        String title = "Chính chủ bán đất";
+        String content = "Lô đất 100 m², giá thương lượng.";
+        var moderation = new AiContentModerationService(null).moderate(title, content, null, null);
+        when(postRepository.findById(5L)).thenReturn(Optional.of(active));
+        when(userRepository.findByEmail(author.getEmail())).thenReturn(Optional.of(author));
+        when(aiContentModerationService.moderate(any(), any(), any(), any(), anyBoolean())).thenReturn(moderation);
+        when(postRepository.save(any(Post.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        PostDto dto = postService.updatePost(5L, UpdatePostRequest.builder().title(title).content(content).build(),
+                author.getEmail(), null);
+
+        assertEquals("PENDING_REVIEW", dto.getStatus());
+        assertEquals(45, dto.getAiSafetyScore());
+        verify(notificationService).notifyAdmins(eq("POST_MODERATION"), anyString(), eq("/admin/reports"));
+    }
+
+    @Test
     void cloneFromPostDelegatesToItineraryService() {
         User author = user(1);
         User cloner = user(2);

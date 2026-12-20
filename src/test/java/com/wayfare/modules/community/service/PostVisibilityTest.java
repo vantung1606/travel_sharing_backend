@@ -45,6 +45,7 @@ class PostVisibilityTest {
     @Mock ReportRepository reportRepository;
     @Mock PostBookmarkRepository postBookmarkRepository;
     @Mock UserFollowRepository userFollowRepository;
+    @Mock com.wayfare.modules.user.service.UserTierSyncService userTierSyncService;
 
     @InjectMocks PostService postService;
 

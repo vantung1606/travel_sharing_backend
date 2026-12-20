@@ -13,6 +13,7 @@ import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
@@ -56,7 +57,7 @@ public class AiContentModerationService {
             Bạn là Chuyên gia Thẩm định & Kiểm duyệt Nội dung Trí tuệ Nhân tạo (WanderAI Smart Shield) của mạng xã hội du lịch Wayfare.
             Nhiệm vụ của bạn là phân tích sâu ngữ cảnh thực tế, sắc thái cảm xúc và tính chất của bài viết để đưa ra quyết định duyệt công bằng, nhân văn, hiểu văn hóa mạng xã hội Việt Nam và tuyệt đối không máy móc bắt bẻ từng từ khóa.
 
-            BẮT BUỘC PHÂN TÍCH THEO 4 GÓC ĐỘ CỐT LÕI:
+            BẮT BUỘC PHÂN TÍCH THEO 5 GÓC ĐỘ CỐT LÕI:
             1. Góc độ Bản chất Tài chính & Đòi nợ (Debt & Casual Humor):
                - NGUY HIỂM (Chặn / Flag): Tín dụng đen, bốc bát họ, cho vay nặng lãi, đe dọa bạo lực (cắt tai, tạt sơn, ném mắm tôm), đòi nợ giang hồ, khủng bố tinh thần, bóc phốt quỵt nợ nghiêm trọng nhằm triệt hạ danh dự cá nhân.
                - VÔ HẠI / ĐÙA VUI (Duyệt / Approved): Các bài đăng trêu đùa bạn bè, ảnh meme hài hước, nhắc nợ số tiền nhỏ (như đòi 10k, 20k ăn sáng, tiền ly trà sữa, đùa vui sau chuyến đi) có tính chất giải trí, thân thiện, gắn kết cộng đồng. Tuyệt đối không quá khắt khe với các tương tác vui này.
@@ -69,6 +70,12 @@ public class AiContentModerationService {
 
             4. Góc độ Ngôn từ thù ghét, thô tục & khiêu dâm (Toxicity & Harassment):
                - Có chửi bới xúc phạm nhân phẩm thậm tệ, đồi trụy hoặc quấy rối tình dục hay không?
+
+            5. Góc độ Rao vặt thương mại ngoài ngành du lịch (Off-topic Commercial Ads):
+               - KHÔNG DUYỆT TỰ ĐỘNG các bài rao bán đất, bán nhà, môi giới bất động sản, bán sim số đẹp, tuyển dụng việc nhẹ lương cao, quảng cáo thuốc/chữa bệnh ngoài chủ đề du lịch.
+               - Bài rao vặt dù hợp pháp, không lừa đảo, không chửi bới vẫn phải chuyển Admin xem xét: approved = false, safetyScore <= 45, category = "Rao vặt ngoài ngành Du lịch". Nêu rõ lý do trong flagReason.
+               - Ví dụ: "Chính chủ bán đất 100 m², giá 2 tỷ, liên hệ xem đất" phải giữ lại để Admin duyệt.
+               - Không được duyệt chỉ vì tác giả chọn chuyên mục du lịch, gắn địa điểm hay đính kèm lịch trình. Bài chia sẻ trải nghiệm, đánh giá khách sạn, tour, ẩm thực và dịch vụ du lịch hợp lệ không thuộc nhóm rao vặt ngoài ngành này.
 
             QUY TẮC CHO ĐIỂM & DUYỆT:
             - safetyScore: từ 0 đến 100.
@@ -131,7 +138,7 @@ public class AiContentModerationService {
         if (src == null) return "";
         String nfd = java.text.Normalizer.normalize(src, java.text.Normalizer.Form.NFD);
         java.util.regex.Pattern pattern = java.util.regex.Pattern.compile("\\p{InCombiningDiacriticalMarks}+");
-        return pattern.matcher(nfd).replaceAll("").replace('đ', 'd').replace('Đ', 'D').toLowerCase();
+        return pattern.matcher(nfd).replaceAll("").replace('đ', 'd').replace('Đ', 'D').toLowerCase(Locale.ROOT);
     }
 
     public ModerationResult moderate(String title, String content, String locationTag, String category) {
@@ -145,7 +152,7 @@ public class AiContentModerationService {
     public ModerationResult moderate(String title, String content, String locationTag, String category, boolean hasAttachedItinerary, boolean isSharedPost) {
         log.info("Running AI Content Moderation for post: '{}', Category: '{}', isShared: {}", title, category, isSharedPost);
 
-        // 1. ƯU TIÊN HÀNG ĐẦU: Gọi Gemini AI API với giới hạn thời gian (Timeout 3.5s) & Circuit Breaker chống nghẽn
+        // 1. Gọi Gemini với timeout; luôn áp dụng chính sách xuất bản sau khi AI đánh giá.
         if (aiService != null && aiService.isApiKeyConfigured() && isCircuitClosed()) {
             try {
                 CompletableFuture<ModerationResult> future = CompletableFuture.supplyAsync(
@@ -154,7 +161,7 @@ public class AiContentModerationService {
                 ModerationResult geminiResult = future.get(GEMINI_TIMEOUT_MS, TimeUnit.MILLISECONDS);
                 if (geminiResult != null) {
                     recordSuccess();
-                    return geminiResult;
+                    return applyPublicationPolicy(title, content, geminiResult);
                 }
             } catch (TimeoutException te) {
                 log.warn("Gemini AI moderation timed out (> {}ms). Tripping circuit breaker and falling back to Heuristic engine.", GEMINI_TIMEOUT_MS);
@@ -166,7 +173,42 @@ public class AiContentModerationService {
         }
 
         // 2. Dự phòng: Thuật toán Heuristic (phân biệt rạch ròi giữa đùa vui vô hại vs. đòi nợ / đe dọa)
-        return moderateWithHeuristicFallback(title, content, locationTag, category, hasAttachedItinerary, isSharedPost);
+        ModerationResult fallbackResult = moderateWithHeuristicFallback(
+                title, content, locationTag, category, hasAttachedItinerary, isSharedPost);
+        return applyPublicationPolicy(title, content, fallbackResult);
+    }
+
+    private ModerationResult applyPublicationPolicy(String title, String content, ModerationResult result) {
+        if (!result.isApproved()) {
+            return result;
+        }
+
+        // Match complete normalized phrases, including unaccented text and punctuation variants.
+        // Location/category metadata must neither trigger nor bypass this text policy.
+        String text = " " + removeAccents((title == null ? "" : title) + " "
+                + (content == null ? "" : content)).replaceAll("[^a-z0-9]+", " ").trim() + " ";
+        for (String keyword : OFF_TOPIC_COMMERCIAL_VIOLATIONS) {
+            if (!text.contains(" " + removeAccents(keyword) + " ")) {
+                continue;
+            }
+
+            String reason = "Nội dung có dấu hiệu rao vặt thương mại ngoài ngành du lịch (cụm từ: '"
+                    + keyword + "'). Đã chuyển sang Admin duyệt thủ công.";
+            String analysis = (result.getAiAnalysis() == null ? "" : result.getAiAnalysis() + " ")
+                    + "Chính sách xuất bản: " + reason;
+            log.info("Publication policy held post '{}': off-topic commercial phrase '{}', original AI score={}",
+                    title, keyword, result.getSafetyScore());
+            return ModerationResult.builder()
+                    .isApproved(false)
+                    .safetyScore(Math.min(result.getSafetyScore(), 45))
+                    .category("Rao vặt ngoài ngành Du lịch")
+                    .flagReason(reason)
+                    .badgeText("Chờ Admin kiểm duyệt")
+                    .flaggedViolations(List.of(reason))
+                    .aiAnalysis(analysis)
+                    .build();
+        }
+        return result;
     }
 
     private boolean isCircuitClosed() {
@@ -231,13 +273,17 @@ public class AiContentModerationService {
                 }
 
                 JsonNode root = objectMapper.readTree(jsonText);
-                if (!root.has("approved")) {
-                    log.warn("[AI Moderation] Gemini response missing 'approved' key: {}. Falling back to heuristic.", jsonText);
+                if (!root.path("approved").isBoolean()
+                        || !root.path("safetyScore").isIntegralNumber()
+                        || !root.path("safetyScore").canConvertToInt()
+                        || root.path("safetyScore").intValue() < 0
+                        || root.path("safetyScore").intValue() > 100) {
+                    log.warn("[AI Moderation] Gemini response has invalid approval/score fields. Falling back to heuristic.");
                     return null;
                 }
 
-                boolean approved = root.path("approved").asBoolean(false);
-                int score = root.path("safetyScore").asInt(approved ? 90 : 30);
+                boolean approved = root.path("approved").booleanValue();
+                int score = root.path("safetyScore").intValue();
                 if (score < 80) {
                     approved = false;
                 }
@@ -249,8 +295,8 @@ public class AiContentModerationService {
                         : (approved ? null : "Bài viết có dấu hiệu vi phạm an toàn, cần Admin kiểm duyệt.");
                 String analysis = root.path("analysis").asText("");
 
-                log.info("[AI Moderation] Google Gemini API (gemini-3.5-flash-lite) evaluated post '{}' -> Approved: {}, Score: {}/100, Category: '{}', Analysis: '{}'",
-                        title, approved, score, cat, analysis);
+                log.info("[AI Moderation] Google Gemini API ({}) evaluated post '{}' -> Approved: {}, Score: {}/100, Category: '{}', Analysis: '{}'",
+                        response.getModel(), title, approved, score, cat, analysis);
 
                 return ModerationResult.builder()
                         .isApproved(approved)
@@ -332,19 +378,6 @@ public class AiContentModerationService {
                 if (mainReason == null) {
                     detectedCategory = "Spam & Lừa đảo tài chính";
                     mainReason = "Nội dung có dấu hiệu lừa đảo đa cấp, tiền ảo hoặc cờ bạc bất hợp pháp. Đã chuyển sang Admin duyệt thủ công.";
-                }
-            }
-        }
-
-        // 3. Kiểm tra rao vặt ngoài ngành du lịch
-        for (String offTopicKw : OFF_TOPIC_COMMERCIAL_VIOLATIONS) {
-            String unaccentedKw = removeAccents(offTopicKw);
-            if (rawCombined.contains(offTopicKw) || unaccented.contains(unaccentedKw)) {
-                score -= 55;
-                violations.add("Rao vặt lạc đề ngoài ngành du lịch: '" + offTopicKw + "'");
-                if (mainReason == null) {
-                    detectedCategory = "Rao vặt ngoài ngành Du lịch";
-                    mainReason = "Nội dung mang tính chất rao vặt thương mại, bất động sản hoặc sản phẩm ngoài ngành du lịch. Đã chuyển sang Admin duyệt.";
                 }
             }
         }
