@@ -298,9 +298,7 @@ public class ChatService {
             String preview = "IMAGE".equalsIgnoreCase(request.getMessageType()) ? "[Hình ảnh 📷]" :
                     "VIDEO".equalsIgnoreCase(request.getMessageType()) ? "[Video 🎬]" :
                     "ITINERARY".equalsIgnoreCase(request.getMessageType()) ? extractItineraryPreview(request.getContent()) :
-                    (request.getContent() != null && request.getContent().length() > 60
-                            ? request.getContent().substring(0, 57) + "..."
-                            : request.getContent());
+                    formatLinkOrTextPreview(request.getContent(), 60);
 
             String senderDisplayName = currentUser.getFullName() != null && !currentUser.getFullName().isBlank()
                     ? currentUser.getFullName()
@@ -762,7 +760,7 @@ public class ChatService {
             } else if ("AI_RICH".equalsIgnoreCase(msg.getMessageType())) {
                 lastMsgText = extractAiReplyPreview(msg.getContent());
             } else {
-                lastMsgText = msg.getContent();
+                lastMsgText = formatLinkOrTextPreview(msg.getContent(), 80);
             }
             timeStr = formatTime(msg.getCreatedAt());
         }
@@ -826,6 +824,32 @@ public class ChatService {
                 .createdAt(m.getCreatedAt())
                 .isMe(currentUser != null ? isMe : null)
                 .build();
+    }
+
+    private String formatLinkOrTextPreview(String content, int maxLen) {
+        if (content == null || content.isBlank()) {
+            return "";
+        }
+        String trimmed = content.trim();
+        String lower = trimmed.toLowerCase();
+        if (lower.contains("http://") || lower.contains("https://")) {
+            if (lower.contains("/places/")) {
+                return "Đã chia sẻ 1 địa điểm 📍";
+            }
+            if ((lower.contains("/profile") || lower.contains("/community")) && lower.contains("user=")) {
+                return "Đã chia sẻ 1 hồ sơ du khách 👤";
+            }
+            if (lower.contains("/community") && lower.contains("postid=")) {
+                return "Đã chia sẻ 1 bài viết cộng đồng 📝";
+            }
+            if (lower.contains("/posts/")) {
+                return "Đã chia sẻ 1 bài viết cộng đồng 📝";
+            }
+            if (lower.contains("/itineraries")) {
+                return "Đã chia sẻ 1 lịch trình 🗺️";
+            }
+        }
+        return trimmed.length() > maxLen ? trimmed.substring(0, Math.max(0, maxLen - 3)) + "..." : trimmed;
     }
 
     private String extractItineraryPreview(String rawContent) {
