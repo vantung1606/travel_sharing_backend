@@ -40,6 +40,7 @@ public class ChatService {
     private final com.wayfare.modules.notification.service.NotificationService notificationService;
     private final AiService aiService;
     private final AiAssistantContextService aiAssistantContextService;
+    private final org.springframework.transaction.support.TransactionTemplate transactionTemplate;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     public static final String AI_ASSISTANT_EMAIL = "assistant@wayfare.com";
@@ -273,64 +274,75 @@ public class ChatService {
             log.warn("Could not broadcast message via WebSocket broker: {}", e.getMessage());
         }
 
-        // Phát sóng cập nhật danh sách Hộp thư và tin nhắn mới (realtime bên ngoài) tới từng thành viên
-        try {
-            List<ChatMember> allRoomMembers = chatMemberRepository.findByChatRoomId(roomId);
-            for (ChatMember cm : allRoomMembers) {
-                if (cm.getUser() != null) {
-                    ChatRoomDto memberRoomDto = mapToRoomDto(room, cm.getUser());
-                    String userTopic = "/topic/user." + cm.getUser().getId() + ".chat";
-                    messagingTemplate.convertAndSend(userTopic, memberRoomDto);
-                    if (cm.getUser().getEmail() != null) {
-                        String emailTopic = "/topic/user." + cm.getUser().getEmail().toLowerCase().trim() + ".chat";
-                        messagingTemplate.convertAndSend(emailTopic, memberRoomDto);
+        // Offload inbox room updates, DB notifications, and AI assistant reply off the hot HTTP send path
+        final Long senderId = currentUser.getId();
+        final String msgContent = request.getContent() != null ? request.getContent().trim() : "";
+        final String msgTypeCopy = msgType;
+        final String reqMsgType = request.getMessageType();
+        final String reqContent = request.getContent();
+
+        CompletableFuture.runAsync(() -> {
+            try {
+                transactionTemplate.executeWithoutResult(status -> {
+                    ChatRoom freshRoom = chatRoomRepository.findById(roomId).orElse(null);
+                    User freshSender = userRepository.findById(senderId).orElse(null);
+                    if (freshRoom == null || freshSender == null) return;
+
+                    List<ChatMember> allRoomMembers = chatMemberRepository.findByChatRoomId(roomId);
+
+                    // 1. Broadcast updated inbox preview to each member
+                    for (ChatMember cm : allRoomMembers) {
+                        if (cm.getUser() != null) {
+                            ChatRoomDto memberRoomDto = mapToRoomDto(freshRoom, cm.getUser());
+                            messagingTemplate.convertAndSend("/topic/user." + cm.getUser().getId() + ".chat", memberRoomDto);
+                            if (cm.getUser().getEmail() != null) {
+                                messagingTemplate.convertAndSend(
+                                        "/topic/user." + cm.getUser().getEmail().toLowerCase().trim() + ".chat",
+                                        memberRoomDto
+                                );
+                            }
+                        }
                     }
-                }
+
+                    // 2. Dispatch real-time notifications to other members
+                    String preview = "IMAGE".equalsIgnoreCase(reqMsgType) ? "[Hình ảnh 📷]" :
+                            "VIDEO".equalsIgnoreCase(reqMsgType) ? "[Video 🎬]" :
+                            "ITINERARY".equalsIgnoreCase(reqMsgType) ? extractItineraryPreview(reqContent) :
+                            formatLinkOrTextPreview(reqContent, 60);
+
+                    String senderDisplayName = freshSender.getFullName() != null && !freshSender.getFullName().isBlank()
+                            ? freshSender.getFullName()
+                            : freshSender.getEmail();
+
+                    String notifMessage = "GROUP".equalsIgnoreCase(freshRoom.getType())
+                            ? senderDisplayName + " trong nhóm \"" + (freshRoom.getName() != null ? freshRoom.getName() : "Trò chuyện") + "\": " + preview
+                            : senderDisplayName + ": " + preview;
+
+                    for (ChatMember cm : allRoomMembers) {
+                        if (cm.getUser() != null && !cm.getUser().getId().equals(freshSender.getId())) {
+                            notificationService.sendNotification(
+                                    cm.getUser(),
+                                    freshSender,
+                                    "CHAT_MESSAGE",
+                                    notifMessage,
+                                    "/messages?roomId=" + roomId
+                            );
+                        }
+                    }
+
+                    // 3. Trigger AI assistant reply if applicable
+                    boolean isAiAssistantRoom = "AI".equalsIgnoreCase(freshRoom.getType()) ||
+                            allRoomMembers.stream()
+                                    .anyMatch(cm -> cm.getUser() != null && AI_ASSISTANT_EMAIL.equalsIgnoreCase(cm.getUser().getEmail()));
+
+                    if (isAiAssistantRoom && "TEXT".equalsIgnoreCase(msgTypeCopy)) {
+                        triggerAiAssistantReply(freshRoom, freshSender, msgContent);
+                    }
+                });
+            } catch (Exception e) {
+                log.warn("Async post-send chat tasks failed for room {}: {}", roomId, e.getMessage());
             }
-            log.info("Broadcasted room update for room {} to all members", roomId);
-        } catch (Exception e) {
-            log.warn("Could not broadcast room updates to members: {}", e.getMessage());
-        }
-
-        // Gửi thông báo hệ thống real-time đến các thành viên khác trong phòng
-        try {
-            List<ChatMember> roomMembers = chatMemberRepository.findByChatRoomId(roomId);
-            String preview = "IMAGE".equalsIgnoreCase(request.getMessageType()) ? "[Hình ảnh 📷]" :
-                    "VIDEO".equalsIgnoreCase(request.getMessageType()) ? "[Video 🎬]" :
-                    "ITINERARY".equalsIgnoreCase(request.getMessageType()) ? extractItineraryPreview(request.getContent()) :
-                    formatLinkOrTextPreview(request.getContent(), 60);
-
-            String senderDisplayName = currentUser.getFullName() != null && !currentUser.getFullName().isBlank()
-                    ? currentUser.getFullName()
-                    : currentUser.getEmail();
-
-            String notifMessage = "GROUP".equalsIgnoreCase(room.getType())
-                    ? senderDisplayName + " trong nhóm \"" + (room.getName() != null ? room.getName() : "Trò chuyện") + "\": " + preview
-                    : senderDisplayName + ": " + preview;
-
-            for (ChatMember cm : roomMembers) {
-                if (cm.getUser() != null && !cm.getUser().getId().equals(currentUser.getId())) {
-                    notificationService.sendNotification(
-                            cm.getUser(),
-                            currentUser,
-                            "CHAT_MESSAGE",
-                            notifMessage,
-                            "/messages?roomId=" + roomId
-                    );
-                }
-            }
-        } catch (Exception e) {
-            log.warn("Failed to dispatch chat notifications to room members: {}", e.getMessage());
-        }
-
-        // Tự động kích hoạt phản hồi thông minh nếu gửi vào phòng Trợ lý Wayfare
-        boolean isAiAssistantRoom = "AI".equalsIgnoreCase(room.getType()) ||
-                chatMemberRepository.findByChatRoomId(roomId).stream()
-                        .anyMatch(cm -> cm.getUser() != null && AI_ASSISTANT_EMAIL.equalsIgnoreCase(cm.getUser().getEmail()));
-
-        if (isAiAssistantRoom && "TEXT".equalsIgnoreCase(msgType)) {
-            triggerAiAssistantReply(room, currentUser, request.getContent().trim());
-        }
+        });
 
         return dto;
     }
