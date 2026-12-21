@@ -1192,7 +1192,11 @@ public class ItineraryService {
                 .anyMatch(role -> "ROLE_ADMIN".equalsIgnoreCase(role.getName()));
         boolean isMember = viewer != null
                 && itineraryMemberRepository.existsByItineraryIdAndUserId(itinerary.getId(), viewer.getId());
-        if (!isOwner && !isAdmin && !isMember) {
+        boolean isSharedInChat = viewer != null && (
+                chatRoomRepository.existsUserInLinkedRoom(itinerary.getId(), viewer.getId())
+                || chatMessageRepository.existsSharedItineraryInUserRooms(itinerary.getId(), viewer.getId())
+        );
+        if (!isOwner && !isAdmin && !isMember && !isSharedInChat) {
             throw new ResourceNotFoundException("Itinerary not found with id: " + itinerary.getId());
         }
     }

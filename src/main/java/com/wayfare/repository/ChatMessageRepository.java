@@ -26,4 +26,7 @@ public interface ChatMessageRepository extends JpaRepository<ChatMessage, Long> 
     long countUnreadMessages(@Param("roomId") Long roomId, @Param("lastReadId") Long lastReadId);
 
     void deleteByChatRoomId(Long roomId);
+
+    @Query("SELECT CASE WHEN COUNT(msg) > 0 THEN true ELSE false END FROM ChatMessage msg JOIN ChatMember cm ON cm.chatRoom = msg.chatRoom WHERE cm.user.id = :userId AND msg.messageType = 'ITINERARY' AND (msg.content LIKE CONCAT('%\"id\":', :itineraryId, ',%') OR msg.content LIKE CONCAT('%\"id\":', :itineraryId, '}%'))")
+    boolean existsSharedItineraryInUserRooms(@Param("itineraryId") Long itineraryId, @Param("userId") Long userId);
 }

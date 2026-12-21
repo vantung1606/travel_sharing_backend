@@ -17,6 +17,9 @@ public interface ChatRoomRepository extends JpaRepository<ChatRoom, Long> {
 
     List<ChatRoom> findAllByItineraryId(Long itineraryId);
 
+    @Query("SELECT CASE WHEN COUNT(r) > 0 THEN true ELSE false END FROM ChatRoom r JOIN ChatMember m ON m.chatRoom = r WHERE r.itinerary.id = :itineraryId AND m.user.id = :userId")
+    boolean existsUserInLinkedRoom(@Param("itineraryId") Long itineraryId, @Param("userId") Long userId);
+
     @Query("SELECT r FROM ChatRoom r JOIN ChatMember m ON m.chatRoom = r WHERE m.user.id = :userId ORDER BY r.updatedAt DESC")
     List<ChatRoom> findRoomsByUserId(@Param("userId") Long userId);
 
