@@ -636,6 +636,20 @@ public class ChatService {
             throw new org.springframework.security.access.AccessDeniedException("Bạn không phải thành viên của lịch trình này.");
         }
 
+        List<com.wayfare.entity.ItineraryMember> itinMembers = itineraryMemberRepository.findByItineraryId(itineraryId);
+        java.util.Set<Long> uniqueParticipantIds = new java.util.HashSet<>();
+        if (itinerary.getCreator() != null) {
+            uniqueParticipantIds.add(itinerary.getCreator().getId());
+        }
+        for (com.wayfare.entity.ItineraryMember im : itinMembers) {
+            if (im.getUser() != null) {
+                uniqueParticipantIds.add(im.getUser().getId());
+            }
+        }
+        if (uniqueParticipantIds.size() < 2) {
+            throw new IllegalArgumentException("Lịch trình cần có từ 2 thành viên trở lên mới có thể mở phòng chat nhóm. Hãy mời thêm bạn đồng hành trước nhé!");
+        }
+
         Optional<ChatRoom> existing = chatRoomRepository.findByItineraryId(itineraryId);
         if (existing.isPresent()) {
             ChatRoom room = existing.get();
