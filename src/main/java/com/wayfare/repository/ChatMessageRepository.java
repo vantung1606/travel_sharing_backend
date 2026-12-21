@@ -24,4 +24,6 @@ public interface ChatMessageRepository extends JpaRepository<ChatMessage, Long> 
 
     @Query("SELECT COUNT(m) FROM ChatMessage m WHERE m.chatRoom.id = :roomId AND (:lastReadId IS NULL OR m.id > :lastReadId)")
     long countUnreadMessages(@Param("roomId") Long roomId, @Param("lastReadId") Long lastReadId);
+
+    void deleteByChatRoomId(Long roomId);
 }

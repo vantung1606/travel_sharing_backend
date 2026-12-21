@@ -53,6 +53,8 @@ public class ItineraryService {
     private final ActivityLogService activityLogService;
     private final com.wayfare.repository.PostRepository postRepository;
     private final com.wayfare.repository.ChatRoomRepository chatRoomRepository;
+    private final com.wayfare.repository.ChatMemberRepository chatMemberRepository;
+    private final com.wayfare.repository.ChatMessageRepository chatMessageRepository;
     private final com.wayfare.modules.user.service.UserTierSyncService userTierSyncService;
 
     @Transactional(readOnly = true)
@@ -453,9 +455,16 @@ public class ItineraryService {
             );
         }
 
-        // Unlink any community posts and chat rooms referencing this itinerary so FK doesn't fail
+        // Unlink any community posts referencing this itinerary so they remain intact
         postRepository.unlinkItinerary(id);
-        chatRoomRepository.unlinkItinerary(id);
+
+        // Cascade delete the group chat room (messages + members + room) linked to this itinerary
+        chatRoomRepository.findByItineraryId(id).ifPresent(room -> {
+            log.info("Cascade deleting linked chat room id: {} for itinerary id: {}", room.getId(), id);
+            chatMessageRepository.deleteByChatRoomId(room.getId());
+            chatMemberRepository.deleteByChatRoomId(room.getId());
+            chatRoomRepository.delete(room);
+        });
 
         // Cascade delete child entities
         itineraryMemberRepository.deleteByItineraryId(id);
