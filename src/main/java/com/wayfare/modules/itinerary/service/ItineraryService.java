@@ -1194,11 +1194,27 @@ public class ItineraryService {
                 && itineraryMemberRepository.existsByItineraryIdAndUserId(itinerary.getId(), viewer.getId());
         boolean isSharedInChat = viewer != null && (
                 chatRoomRepository.existsUserInLinkedRoom(itinerary.getId(), viewer.getId())
-                || chatMessageRepository.existsSharedItineraryInUserRooms(itinerary.getId(), viewer.getId())
+                || isItinerarySharedInUserChatRooms(itinerary.getId(), viewer.getId())
         );
         if (!isOwner && !isAdmin && !isMember && !isSharedInChat) {
             throw new ResourceNotFoundException("Itinerary not found with id: " + itinerary.getId());
         }
+    }
+
+    private boolean isItinerarySharedInUserChatRooms(Long itineraryId, Long userId) {
+        if (itineraryId == null || userId == null) return false;
+        List<String> contents = chatMessageRepository.findSharedItineraryContentsByUserId(userId);
+        if (contents == null || contents.isEmpty()) return false;
+        java.util.regex.Pattern idPattern = java.util.regex.Pattern.compile("\"id\"\\s*:\\s*\"?(\\d+)\"?");
+        String target = String.valueOf(itineraryId);
+        for (String content : contents) {
+            if (content == null || content.isBlank()) continue;
+            java.util.regex.Matcher m = idPattern.matcher(content);
+            if (m.find() && target.equals(m.group(1))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private void requireCanEditItineraryDetails(Itinerary itinerary, String email) {
