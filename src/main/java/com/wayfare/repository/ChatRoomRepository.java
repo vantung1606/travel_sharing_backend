@@ -15,6 +15,8 @@ public interface ChatRoomRepository extends JpaRepository<ChatRoom, Long> {
 
     Optional<ChatRoom> findByItineraryId(Long itineraryId);
 
+    List<ChatRoom> findAllByItineraryId(Long itineraryId);
+
     @Query("SELECT r FROM ChatRoom r JOIN ChatMember m ON m.chatRoom = r WHERE m.user.id = :userId ORDER BY r.updatedAt DESC")
     List<ChatRoom> findRoomsByUserId(@Param("userId") Long userId);
 

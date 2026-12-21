@@ -639,13 +639,7 @@ public class ChatService {
         Optional<ChatRoom> existing = chatRoomRepository.findByItineraryId(itineraryId);
         if (existing.isPresent()) {
             ChatRoom room = existing.get();
-            if (!chatMemberRepository.existsByChatRoomIdAndUserId(room.getId(), currentUser.getId())) {
-                chatMemberRepository.save(ChatMember.builder()
-                        .chatRoom(room)
-                        .user(currentUser)
-                        .role(isOwner ? "OWNER" : "MEMBER")
-                        .build());
-            }
+            syncItineraryMembersToChatRoom(itinerary, room);
             return mapToRoomDto(room, currentUser);
         }
 
@@ -657,19 +651,7 @@ public class ChatService {
                 .build();
         ChatRoom savedRoom = chatRoomRepository.save(groupRoom);
 
-        chatMemberRepository.save(ChatMember.builder()
-                .chatRoom(savedRoom)
-                .user(currentUser)
-                .role(isOwner ? "OWNER" : "MEMBER")
-                .build());
-
-        if (itinerary.getCreator() != null && !itinerary.getCreator().getId().equals(currentUser.getId())) {
-            chatMemberRepository.save(ChatMember.builder()
-                    .chatRoom(savedRoom)
-                    .user(itinerary.getCreator())
-                    .role("OWNER")
-                    .build());
-        }
+        syncItineraryMembersToChatRoom(itinerary, savedRoom);
 
         ChatMessage welcome = ChatMessage.builder()
                 .chatRoom(savedRoom)
@@ -680,6 +662,28 @@ public class ChatService {
         chatMessageRepository.save(welcome);
 
         return mapToRoomDto(savedRoom, currentUser);
+    }
+
+    private void syncItineraryMembersToChatRoom(Itinerary itinerary, ChatRoom room) {
+        if (itinerary.getCreator() != null
+                && !chatMemberRepository.existsByChatRoomIdAndUserId(room.getId(), itinerary.getCreator().getId())) {
+            chatMemberRepository.save(ChatMember.builder()
+                    .chatRoom(room)
+                    .user(itinerary.getCreator())
+                    .role("OWNER")
+                    .build());
+        }
+        List<com.wayfare.entity.ItineraryMember> itinMembers = itineraryMemberRepository.findByItineraryId(itinerary.getId());
+        for (com.wayfare.entity.ItineraryMember im : itinMembers) {
+            if (im.getUser() != null
+                    && !chatMemberRepository.existsByChatRoomIdAndUserId(room.getId(), im.getUser().getId())) {
+                chatMemberRepository.save(ChatMember.builder()
+                        .chatRoom(room)
+                        .user(im.getUser())
+                        .role("MEMBER")
+                        .build());
+            }
+        }
     }
 
     private ChatRoomDto mapToRoomDto(ChatRoom room, User currentUser) {

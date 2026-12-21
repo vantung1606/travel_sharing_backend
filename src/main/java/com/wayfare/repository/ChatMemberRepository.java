@@ -19,4 +19,6 @@ public interface ChatMemberRepository extends JpaRepository<ChatMember, Long> {
     List<ChatMember> findByUserId(Long userId);
 
     void deleteByChatRoomId(Long roomId);
+
+    void deleteByChatRoomIdAndUserId(Long roomId, Long userId);
 }

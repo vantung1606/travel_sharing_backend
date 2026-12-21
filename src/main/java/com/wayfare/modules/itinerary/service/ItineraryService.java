@@ -370,6 +370,13 @@ public class ItineraryService {
         }
 
         Itinerary saved = itineraryRepository.save(itinerary);
+        if (request.getTitle() != null && !request.getTitle().isBlank()) {
+            List<com.wayfare.entity.ChatRoom> linkedRooms = chatRoomRepository.findAllByItineraryId(saved.getId());
+            for (com.wayfare.entity.ChatRoom room : linkedRooms) {
+                room.setName(clampString("Nhóm chuyến đi: " + saved.getTitle(), 100));
+                chatRoomRepository.save(room);
+            }
+        }
         try {
             activityLogService.recordLog(
                     user,
@@ -458,13 +465,14 @@ public class ItineraryService {
         // Unlink any community posts referencing this itinerary so they remain intact
         postRepository.unlinkItinerary(id);
 
-        // Cascade delete the group chat room (messages + members + room) linked to this itinerary
-        chatRoomRepository.findByItineraryId(id).ifPresent(room -> {
+        // Cascade delete all group chat rooms (messages + members + room) linked to this itinerary
+        List<com.wayfare.entity.ChatRoom> linkedRooms = chatRoomRepository.findAllByItineraryId(id);
+        for (com.wayfare.entity.ChatRoom room : linkedRooms) {
             log.info("Cascade deleting linked chat room id: {} for itinerary id: {}", room.getId(), id);
             chatMessageRepository.deleteByChatRoomId(room.getId());
             chatMemberRepository.deleteByChatRoomId(room.getId());
             chatRoomRepository.delete(room);
-        });
+        }
 
         // Cascade delete child entities
         itineraryMemberRepository.deleteByItineraryId(id);
@@ -640,6 +648,17 @@ public class ItineraryService {
 
         ItineraryMember saved = itineraryMemberRepository.save(member);
 
+        // Đồng bộ thành viên mới vào phòng chat nhóm của lịch trình (nếu đã tạo)
+        for (com.wayfare.entity.ChatRoom room : chatRoomRepository.findAllByItineraryId(itineraryId)) {
+            if (!chatMemberRepository.existsByChatRoomIdAndUserId(room.getId(), user.getId())) {
+                chatMemberRepository.save(com.wayfare.entity.ChatMember.builder()
+                        .chatRoom(room)
+                        .user(user)
+                        .role("MEMBER")
+                        .build());
+            }
+        }
+
         // Gửi thông báo realtime cho thành viên được mời
         try {
             notificationService.sendNotification(
@@ -671,6 +690,11 @@ public class ItineraryService {
             throw new IllegalArgumentException("Không thể xóa chủ sở hữu khỏi chuyến đi.");
         }
         itineraryMemberRepository.deleteByItineraryIdAndUserId(itineraryId, userId);
+
+        // Đồng bộ xóa thành viên khỏi phòng chat nhóm của lịch trình (nếu có)
+        for (com.wayfare.entity.ChatRoom room : chatRoomRepository.findAllByItineraryId(itineraryId)) {
+            chatMemberRepository.deleteByChatRoomIdAndUserId(room.getId(), userId);
+        }
     }
 
     @Transactional
