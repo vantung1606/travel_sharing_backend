@@ -45,7 +45,14 @@ public class PlaceService {
 
     @Transactional(readOnly = true)
     public List<PlaceDto> getAllPlaces(String city, String category, String status, String keyword) {
-        log.info("Fetching places with filters - city: {}, category: {}, status: {}, keyword: {}", city, category, status, keyword);
+        return getAllPlaces(city, category, status, keyword, null, null, null);
+    }
+
+    @Transactional(readOnly = true)
+    public List<PlaceDto> getAllPlaces(String city, String category, String status, String keyword,
+                                       BigDecimal minRating, BigDecimal minPrice, BigDecimal maxPrice) {
+        log.info("Fetching places with filters - city: {}, category: {}, status: {}, keyword: {}, minRating: {}, minPrice: {}, maxPrice: {}",
+                city, category, status, keyword, minRating, minPrice, maxPrice);
         String cleanCity = (city != null && !city.isBlank() && !city.equalsIgnoreCase("Tất cả")) ? city.trim() : null;
         String cleanCategory = (category != null && !category.isBlank() && !category.equalsIgnoreCase("Tất cả")) ? category.trim() : null;
         
@@ -62,7 +69,8 @@ public class PlaceService {
         }
         String cleanKeyword = (keyword != null && !keyword.isBlank()) ? keyword.trim() : null;
 
-        List<Place> places = placeRepository.searchPlaces(cleanStatus, cleanCity, cleanCategory, cleanKeyword);
+        List<Place> places = placeRepository.searchPlaces(
+                cleanStatus, cleanCity, cleanCategory, cleanKeyword, minRating, minPrice, maxPrice);
         return places.stream().map(this::toDto).collect(Collectors.toList());
     }
 
@@ -73,10 +81,17 @@ public class PlaceService {
     @Transactional(readOnly = true)
     public PagedResponse<PlaceDto> getPlacesPaged(String city, String category, String status, String keyword,
                                                   int page, int size) {
+        return getPlacesPaged(city, category, status, keyword, null, null, null, page, size);
+    }
+
+    @Transactional(readOnly = true)
+    public PagedResponse<PlaceDto> getPlacesPaged(String city, String category, String status, String keyword,
+                                                  BigDecimal minRating, BigDecimal minPrice, BigDecimal maxPrice,
+                                                  int page, int size) {
         int safePage = Math.max(page, 0);
         int safeSize = Math.min(Math.max(size, 1), 100);
-        log.info("Fetching paged places - page: {}, size: {}, city: {}, category: {}, status: {}, keyword: {}",
-                safePage, safeSize, city, category, status, keyword);
+        log.info("Fetching paged places - page: {}, size: {}, city: {}, category: {}, status: {}, keyword: {}, minRating: {}, minPrice: {}, maxPrice: {}",
+                safePage, safeSize, city, category, status, keyword, minRating, minPrice, maxPrice);
 
         String cleanCity = (city != null && !city.isBlank() && !city.equalsIgnoreCase("Tất cả")) ? city.trim() : null;
         String cleanCategory = (category != null && !category.isBlank() && !category.equalsIgnoreCase("Tất cả")) ? category.trim() : null;
@@ -93,7 +108,8 @@ public class PlaceService {
         String cleanKeyword = (keyword != null && !keyword.isBlank()) ? keyword.trim() : null;
 
         Pageable pageable = PageRequest.of(safePage, safeSize);
-        Page<Place> result = placeRepository.searchPlacesPaged(cleanStatus, cleanCity, cleanCategory, cleanKeyword, pageable);
+        Page<Place> result = placeRepository.searchPlacesPaged(
+                cleanStatus, cleanCity, cleanCategory, cleanKeyword, minRating, minPrice, maxPrice, pageable);
 
         List<PlaceDto> items = result.getContent().stream().map(this::toDto).collect(Collectors.toList());
         return PagedResponse.<PlaceDto>builder()

@@ -43,6 +43,9 @@ public class PlaceController {
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) Integer page,
             @RequestParam(required = false) Integer size,
+            @RequestParam(required = false) java.math.BigDecimal minRating,
+            @RequestParam(required = false) java.math.BigDecimal minPrice,
+            @RequestParam(required = false) java.math.BigDecimal maxPrice,
             Authentication authentication) {
         boolean canReviewNonPublic = authentication != null && authentication.isAuthenticated()
                 && authentication.getAuthorities().stream()
@@ -55,14 +58,15 @@ public class PlaceController {
         if (page != null || size != null) {
             int safePage = page != null ? Math.max(page, 0) : 0;
             int safeSize = size != null ? size : 24;
-            log.info("REST request to get paged places: page={}, size={}, city={}, category={}, status={}, keyword={}",
-                    safePage, safeSize, city, category, effectiveStatus, keyword);
+            log.info("REST request to get paged places: page={}, size={}, city={}, category={}, status={}, keyword={}, minRating={}, minPrice={}, maxPrice={}",
+                    safePage, safeSize, city, category, effectiveStatus, keyword, minRating, minPrice, maxPrice);
             return ResponseEntity.ok(ApiResponse.success("Lấy danh sách địa điểm thành công",
-                    placeService.getPlacesPaged(city, category, effectiveStatus, keyword, safePage, safeSize)));
+                    placeService.getPlacesPaged(city, category, effectiveStatus, keyword, minRating, minPrice, maxPrice, safePage, safeSize)));
         }
 
-        log.info("REST request to get places: city={}, category={}, status={}, keyword={}", city, category, effectiveStatus, keyword);
-        List<PlaceDto> places = placeService.getAllPlaces(city, category, effectiveStatus, keyword);
+        log.info("REST request to get places: city={}, category={}, status={}, keyword={}, minRating={}, minPrice={}, maxPrice={}",
+                city, category, effectiveStatus, keyword, minRating, minPrice, maxPrice);
+        List<PlaceDto> places = placeService.getAllPlaces(city, category, effectiveStatus, keyword, minRating, minPrice, maxPrice);
         return ResponseEntity.ok(ApiResponse.success("Lấy danh sách địa điểm thành công", places));
     }
 

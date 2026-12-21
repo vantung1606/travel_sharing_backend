@@ -32,17 +32,27 @@ public interface PlaceRepository extends JpaRepository<Place, Long> {
 
     List<Place> findByOwnerIdOrderByCreatedAtDesc(Long ownerId);
 
+    default List<Place> searchPlaces(String status, String city, String category, String keyword) {
+        return searchPlaces(status, city, category, keyword, null, null, null);
+    }
+
     @Query("SELECT DISTINCT p FROM Place p LEFT JOIN FETCH p.owner WHERE " +
            "(:status IS NULL OR p.status = :status) AND " +
            "(:city IS NULL OR LOWER(p.city) LIKE LOWER(CONCAT('%', :city, '%'))) AND " +
            "(:category IS NULL OR LOWER(p.categoryName) LIKE LOWER(CONCAT('%', :category, '%'))) AND " +
-           "(:keyword IS NULL OR LOWER(p.name) LIKE LOWER(CONCAT('%', :keyword, '%')) OR LOWER(p.description) LIKE LOWER(CONCAT('%', :keyword, '%')) OR LOWER(p.address) LIKE LOWER(CONCAT('%', :keyword, '%')) OR LOWER(p.city) LIKE LOWER(CONCAT('%', :keyword, '%'))) " +
+           "(:keyword IS NULL OR LOWER(p.name) LIKE LOWER(CONCAT('%', :keyword, '%')) OR LOWER(p.description) LIKE LOWER(CONCAT('%', :keyword, '%')) OR LOWER(p.address) LIKE LOWER(CONCAT('%', :keyword, '%')) OR LOWER(p.city) LIKE LOWER(CONCAT('%', :keyword, '%'))) AND " +
+           "(:minRating IS NULL OR COALESCE(p.averageRating, 0) >= :minRating) AND " +
+           "(:minPrice IS NULL OR COALESCE(p.ticketPrice, 0) >= :minPrice) AND " +
+           "(:maxPrice IS NULL OR COALESCE(p.ticketPrice, 0) <= :maxPrice) " +
            "ORDER BY p.id DESC")
     List<Place> searchPlaces(
             @org.springframework.data.repository.query.Param("status") String status,
             @org.springframework.data.repository.query.Param("city") String city,
             @org.springframework.data.repository.query.Param("category") String category,
-            @org.springframework.data.repository.query.Param("keyword") String keyword
+            @org.springframework.data.repository.query.Param("keyword") String keyword,
+            @org.springframework.data.repository.query.Param("minRating") java.math.BigDecimal minRating,
+            @org.springframework.data.repository.query.Param("minPrice") java.math.BigDecimal minPrice,
+            @org.springframework.data.repository.query.Param("maxPrice") java.math.BigDecimal maxPrice
     );
 
     /**
@@ -54,18 +64,27 @@ public interface PlaceRepository extends JpaRepository<Place, Long> {
            "(:status IS NULL OR p.status = :status) AND " +
            "(:city IS NULL OR LOWER(p.city) LIKE LOWER(CONCAT('%', :city, '%'))) AND " +
            "(:category IS NULL OR LOWER(p.categoryName) LIKE LOWER(CONCAT('%', :category, '%'))) AND " +
-           "(:keyword IS NULL OR LOWER(p.name) LIKE LOWER(CONCAT('%', :keyword, '%')) OR LOWER(p.description) LIKE LOWER(CONCAT('%', :keyword, '%')) OR LOWER(p.address) LIKE LOWER(CONCAT('%', :keyword, '%')) OR LOWER(p.city) LIKE LOWER(CONCAT('%', :keyword, '%'))) " +
+           "(:keyword IS NULL OR LOWER(p.name) LIKE LOWER(CONCAT('%', :keyword, '%')) OR LOWER(p.description) LIKE LOWER(CONCAT('%', :keyword, '%')) OR LOWER(p.address) LIKE LOWER(CONCAT('%', :keyword, '%')) OR LOWER(p.city) LIKE LOWER(CONCAT('%', :keyword, '%'))) AND " +
+           "(:minRating IS NULL OR COALESCE(p.averageRating, 0) >= :minRating) AND " +
+           "(:minPrice IS NULL OR COALESCE(p.ticketPrice, 0) >= :minPrice) AND " +
+           "(:maxPrice IS NULL OR COALESCE(p.ticketPrice, 0) <= :maxPrice) " +
            "ORDER BY p.id DESC",
            countQuery = "SELECT COUNT(p) FROM Place p WHERE " +
            "(:status IS NULL OR p.status = :status) AND " +
            "(:city IS NULL OR LOWER(p.city) LIKE LOWER(CONCAT('%', :city, '%'))) AND " +
            "(:category IS NULL OR LOWER(p.categoryName) LIKE LOWER(CONCAT('%', :category, '%'))) AND " +
-           "(:keyword IS NULL OR LOWER(p.name) LIKE LOWER(CONCAT('%', :keyword, '%')) OR LOWER(p.description) LIKE LOWER(CONCAT('%', :keyword, '%')) OR LOWER(p.address) LIKE LOWER(CONCAT('%', :keyword, '%')) OR LOWER(p.city) LIKE LOWER(CONCAT('%', :keyword, '%')))")
+           "(:keyword IS NULL OR LOWER(p.name) LIKE LOWER(CONCAT('%', :keyword, '%')) OR LOWER(p.description) LIKE LOWER(CONCAT('%', :keyword, '%')) OR LOWER(p.address) LIKE LOWER(CONCAT('%', :keyword, '%')) OR LOWER(p.city) LIKE LOWER(CONCAT('%', :keyword, '%'))) AND " +
+           "(:minRating IS NULL OR COALESCE(p.averageRating, 0) >= :minRating) AND " +
+           "(:minPrice IS NULL OR COALESCE(p.ticketPrice, 0) >= :minPrice) AND " +
+           "(:maxPrice IS NULL OR COALESCE(p.ticketPrice, 0) <= :maxPrice)")
     Page<Place> searchPlacesPaged(
             @org.springframework.data.repository.query.Param("status") String status,
             @org.springframework.data.repository.query.Param("city") String city,
             @org.springframework.data.repository.query.Param("category") String category,
             @org.springframework.data.repository.query.Param("keyword") String keyword,
+            @org.springframework.data.repository.query.Param("minRating") java.math.BigDecimal minRating,
+            @org.springframework.data.repository.query.Param("minPrice") java.math.BigDecimal minPrice,
+            @org.springframework.data.repository.query.Param("maxPrice") java.math.BigDecimal maxPrice,
             Pageable pageable
     );
 
