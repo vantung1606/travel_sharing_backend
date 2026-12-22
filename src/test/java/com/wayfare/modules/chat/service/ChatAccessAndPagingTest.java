@@ -57,9 +57,13 @@ class ChatAccessAndPagingTest {
     @Test
     void itineraryOwnerGetsOwnerRoleWhenCreatingRoom() {
         User owner = user(1, "owner@example.invalid");
+        User companion = user(2, "friend@example.invalid");
         Itinerary itinerary = Itinerary.builder().id(41L).title("Trip").creator(owner).isPublic(false).build();
         when(itineraryRepository.findById(41L)).thenReturn(Optional.of(itinerary));
         when(itineraryMemberRepository.existsByItineraryIdAndUserId(41L, 1L)).thenReturn(true);
+        when(itineraryMemberRepository.findByItineraryId(41L)).thenReturn(List.of(
+                com.wayfare.entity.ItineraryMember.builder().id(10L).itinerary(itinerary).user(companion).role("EDITOR").build()
+        ));
         when(chatRoomRepository.findByItineraryId(41L)).thenReturn(Optional.empty());
         when(chatRoomRepository.save(any())).thenAnswer(inv -> {
             ChatRoom room = inv.getArgument(0);
@@ -76,6 +80,17 @@ class ChatAccessAndPagingTest {
         org.mockito.ArgumentCaptor<ChatMember> captor = org.mockito.ArgumentCaptor.forClass(ChatMember.class);
         verify(chatMemberRepository, atLeastOnce()).save(captor.capture());
         assertTrue(captor.getAllValues().stream().anyMatch(m -> "OWNER".equals(m.getRole()) && m.getUser().getId().equals(1L)));
+    }
+
+    @Test
+    void itineraryRoomRequiresAtLeastTwoMembers() {
+        User owner = user(1, "owner@example.invalid");
+        Itinerary itinerary = Itinerary.builder().id(43L).title("Solo Trip").creator(owner).isPublic(false).build();
+        when(itineraryRepository.findById(43L)).thenReturn(Optional.of(itinerary));
+        when(itineraryMemberRepository.findByItineraryId(43L)).thenReturn(List.of());
+
+        assertThrows(IllegalArgumentException.class, () -> chatService.getOrCreateItineraryRoom(43L, owner));
+        verify(chatRoomRepository, never()).save(any());
     }
 
     @Test
@@ -176,9 +191,6 @@ class ChatAccessAndPagingTest {
             m.setCreatedAt(LocalDateTime.now());
             return m;
         });
-        when(chatMemberRepository.findByChatRoomId(90L)).thenReturn(List.of(member));
-        when(chatMessageRepository.findTop1ByChatRoomIdOrderByCreatedAtDesc(90L)).thenReturn(Optional.empty());
-        when(chatMessageRepository.countUnreadMessages(any(), any())).thenReturn(0L);
 
         SendMessageRequest request = SendMessageRequest.builder()
                 .content("hello")
