@@ -6,6 +6,7 @@ import com.wayfare.modules.admin.service.AdminUserService;
 import com.wayfare.modules.auth.dto.RegisterRequest;
 import com.wayfare.modules.user.dto.UserDto;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
@@ -117,11 +118,26 @@ public class AdminUserController {
     @PostMapping
     @PreAuthorize("hasAnyAuthority('ROLE_ADMIN', 'USERS_LOCK', 'USERS_ASSIGN_ROLE')")
     public ResponseEntity<ApiResponse<UserDto>> createUser(
-            @RequestBody RegisterRequest request,
-            @RequestParam(value = "role", required = false, defaultValue = "ROLE_USER") String role) {
+            @Valid @RequestBody RegisterRequest request,
+            @RequestParam(value = "role", required = false, defaultValue = "ROLE_USER") String role,
+            Authentication authentication) {
+        if (isPrivilegedRole(role) && !isAdmin(authentication)) {
+            throw new AccessDeniedException("Chỉ quản trị viên mới có thể tạo tài khoản có quyền quản trị.");
+        }
         log.info("REST request to create user: {} with role: {}", request.getEmail(), role);
         UserDto created = adminUserService.createUser(request, role);
         return ResponseEntity.ok(ApiResponse.success("Thêm người dùng mới thành công!", created));
+    }
+
+    private boolean isAdmin(Authentication authentication) {
+        return authentication != null && authentication.getAuthorities().stream()
+                .anyMatch(authority -> "ROLE_ADMIN".equals(authority.getAuthority()));
+    }
+
+    private boolean isPrivilegedRole(String role) {
+        if (role == null) return false;
+        String normalized = role.trim().toUpperCase();
+        return normalized.contains("ADMIN") || normalized.contains("MODERATOR");
     }
 
     /**
@@ -151,6 +167,13 @@ public class AdminUserController {
             @PathVariable Long id,
             Authentication authentication,
             HttpServletRequest request) {
+        if (!isAdmin(authentication)) {
+            UserDto target = adminUserService.getUserById(id);
+            if (target.getRoles() != null && target.getRoles().stream()
+                    .anyMatch(this::isPrivilegedRole)) {
+                throw new AccessDeniedException("Chỉ quản trị viên mới có thể đặt lại mật khẩu tài khoản quản trị.");
+            }
+        }
         String adminEmail = requireAdminEmail(authentication, null);
         log.info("REST request to reset password for user id: {} by: {}", id, adminEmail);
         Map<String, Object> result = adminUserService.resetPassword(id, adminEmail, request);

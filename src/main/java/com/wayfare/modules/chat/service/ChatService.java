@@ -1049,9 +1049,29 @@ public class ChatService {
         ChatRoom room = chatRoomRepository.findById(roomId)
                 .orElseThrow(() -> new ResourceNotFoundException("Phòng chat không tồn tại: " + roomId));
 
-        if (!chatMemberRepository.existsByChatRoomIdAndUserId(roomId, currentUser.getId())) {
-            log.warn("User {} attempted to delete room {} without membership", currentUser.getId(), roomId);
-            throw new IllegalArgumentException("Bạn không có quyền xóa cuộc trò chuyện này.");
+        if ("DIRECT".equalsIgnoreCase(room.getType())) {
+            if (!chatMemberRepository.existsByChatRoomIdAndUserId(roomId, currentUser.getId())) {
+                log.warn("User {} attempted to delete room {} without membership", currentUser.getId(), roomId);
+                throw new IllegalArgumentException("Bạn không có quyền xóa cuộc trò chuyện này.");
+            }
+        } else {
+            ChatMember member = chatMemberRepository.findByChatRoomIdAndUserId(roomId, currentUser.getId())
+                    .orElseThrow(() -> {
+                        log.warn("User {} attempted to delete room {} without membership", currentUser.getId(), roomId);
+                        return new IllegalArgumentException("Bạn không có quyền xóa cuộc trò chuyện này.");
+                    });
+            boolean isOwner = "OWNER".equalsIgnoreCase(member.getRole())
+                    || (room.getCreator() != null && room.getCreator().getId().equals(currentUser.getId()));
+            if (room.getItinerary() != null) {
+                boolean isItineraryOwner = room.getItinerary().getCreator() != null
+                        && room.getItinerary().getCreator().getId().equals(currentUser.getId());
+                if (!isItineraryOwner) {
+                    throw new org.springframework.security.access.AccessDeniedException(
+                            "Chỉ chủ sở hữu lịch trình mới có quyền xóa phòng chat này.");
+                }
+            } else if (!isOwner) {
+                throw new IllegalArgumentException("Chỉ trưởng nhóm mới có quyền xóa phòng chat này.");
+            }
         }
 
         chatMessageRepository.deleteAll(chatMessageRepository.findByChatRoomIdOrderByCreatedAtAsc(roomId));

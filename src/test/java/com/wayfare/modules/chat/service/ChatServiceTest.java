@@ -1,5 +1,10 @@
 package com.wayfare.modules.chat.service;
 
+import com.wayfare.entity.ChatMember;
+import com.wayfare.entity.Itinerary;
+import org.springframework.security.access.AccessDeniedException;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import com.wayfare.entity.ChatRoom;
 import com.wayfare.entity.User;
 import com.wayfare.repository.*;
@@ -24,6 +29,7 @@ class ChatServiceTest {
     @Mock ChatMemberRepository chatMemberRepository;
     @Mock UserRepository userRepository;
     @Mock ItineraryRepository itineraryRepository;
+    @Mock ItineraryMemberRepository itineraryMemberRepository;
     @Mock SimpMessagingTemplate messagingTemplate;
     @InjectMocks ChatService chatService;
 
@@ -59,8 +65,59 @@ class ChatServiceTest {
     }
 
     @Test
+    void groupMemberCannotGloballyDeleteRoom() {
+        ChatRoom room = ChatRoom.builder().id(9L).type("GROUP").creator(user(2)).build();
+        when(chatRoomRepository.findById(9L)).thenReturn(Optional.of(room));
+        when(chatMemberRepository.findByChatRoomIdAndUserId(9L, 1L)).thenReturn(Optional.of(
+                ChatMember.builder().user(user(1)).role("MEMBER").build()));
+
+        assertThrows(IllegalArgumentException.class, () -> chatService.deleteRoom(9L, user(1)));
+        verifyNoInteractions(chatMessageRepository);
+        verify(chatMemberRepository, never()).deleteAll(anyIterable());
+        verify(chatRoomRepository, never()).delete(any());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"OWNER", "CREATOR"})
+    void groupOwnerOrCreatorCanDeleteRoom(String authority) {
+        ChatRoom room = ChatRoom.builder().id(9L).type("GROUP")
+                .creator(user("CREATOR".equals(authority) ? 1 : 2)).build();
+        when(chatRoomRepository.findById(9L)).thenReturn(Optional.of(room));
+        when(chatMemberRepository.findByChatRoomIdAndUserId(9L, 1L)).thenReturn(Optional.of(
+                ChatMember.builder().user(user(1)).role("OWNER".equals(authority) ? "OWNER" : "MEMBER").build()));
+
+        chatService.deleteRoom(9L, user(1));
+        verify(chatRoomRepository).delete(room);
+    }
+
+    @Test
+    void removedItineraryOwnerCannotDeleteRoomWithStaleChatOwnership() {
+        Itinerary itinerary = Itinerary.builder().id(40L).creator(user(2)).build();
+        ChatRoom room = ChatRoom.builder().id(9L).type("GROUP").creator(user(1)).itinerary(itinerary).build();
+        when(chatRoomRepository.findById(9L)).thenReturn(Optional.of(room));
+        when(chatMemberRepository.findByChatRoomIdAndUserId(9L, 1L)).thenReturn(Optional.of(
+                ChatMember.builder().user(user(1)).role("MEMBER").build()));
+
+        assertThrows(AccessDeniedException.class, () -> chatService.deleteRoom(9L, user(1)));
+        verifyNoInteractions(chatMessageRepository);
+        verify(chatRoomRepository, never()).delete(any());
+    }
+
+    @Test
+    void itineraryCreatorCanDeleteRoom() {
+        Itinerary itinerary = Itinerary.builder().id(40L).creator(user(1)).build();
+        ChatRoom room = ChatRoom.builder().id(9L).type("GROUP").creator(user(1)).itinerary(itinerary).build();
+        when(chatRoomRepository.findById(9L)).thenReturn(Optional.of(room));
+        when(chatMemberRepository.findByChatRoomIdAndUserId(9L, 1L)).thenReturn(Optional.of(
+                ChatMember.builder().user(user(1)).role("OWNER").build()));
+
+        chatService.deleteRoom(9L, user(1));
+        verify(chatRoomRepository).delete(room);
+    }
+
+    @Test
     void deletingRoomNeverCreatesAnotherRoomOrGreeting() {
-        ChatRoom room = ChatRoom.builder().id(9L).build();
+        ChatRoom room = ChatRoom.builder().id(9L).type("DIRECT").build();
         when(chatRoomRepository.findById(9L)).thenReturn(Optional.of(room));
         when(chatMemberRepository.existsByChatRoomIdAndUserId(9L, 1L)).thenReturn(true);
 
