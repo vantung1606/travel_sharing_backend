@@ -3,6 +3,7 @@ package com.wayfare.modules.telegram.service;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.wayfare.entity.Place;
 import com.wayfare.entity.Report;
+import jakarta.annotation.PostConstruct;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -51,6 +52,28 @@ public class TelegramNotificationService {
         this.httpClient = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(10))
                 .build();
+    }
+
+    @PostConstruct
+    public void registerBotCommands() {
+        if (!isConfigured()) {
+            return;
+        }
+        CompletableFuture.runAsync(() -> {
+            List<Map<String, String>> commands = List.of(
+                    Map.of("command", "stats", "description", "Thống kê nhanh toàn hệ thống"),
+                    Map.of("command", "pending", "description", "Xem & duyệt địa điểm chờ duyệt"),
+                    Map.of("command", "reports", "description", "Xem & xử lý báo cáo vi phạm"),
+                    Map.of("command", "posts_pending", "description", "Xem & duyệt bài viết chờ kiểm duyệt"),
+                    Map.of("command", "user", "description", "Tra cứu tài khoản: /user <email>"),
+                    Map.of("command", "ban", "description", "Khóa tài khoản: /ban <email>"),
+                    Map.of("command", "unban", "description", "Mở khóa tài khoản: /unban <email>"),
+                    Map.of("command", "logs", "description", "Xem 8 dòng Audit Log mới nhất"),
+                    Map.of("command", "broadcast", "description", "Gửi thông báo toàn hệ thống (có xác nhận)"),
+                    Map.of("command", "help", "description", "Hiện hướng dẫn lệnh quản trị")
+            );
+            postToTelegram("setMyCommands", Map.of("commands", commands));
+        });
     }
 
     public boolean isConfigured() {
@@ -129,7 +152,7 @@ public class TelegramNotificationService {
                     + "• <b>Lý do:</b> " + escapeHtml(truncate(reason, 300)) + "\n"
                     + "• <b>Người báo cáo:</b> " + escapeHtml(reporterName);
 
-            sendToAllAdmins(text, null);
+            sendToAllAdmins(text, buildReportModerationKeyboard(reportId));
         });
     }
 
@@ -164,6 +187,42 @@ public class TelegramNotificationService {
         rejectBtn.put("callback_data", "reject_place:" + placeId);
 
         return List.of(List.of(approveBtn, rejectBtn));
+    }
+
+    public List<List<Map<String, String>>> buildReportModerationKeyboard(Long reportId) {
+        Map<String, String> resolveBtn = new LinkedHashMap<>();
+        resolveBtn.put("text", "✅ Xử lý (Ẩn/Xóa)");
+        resolveBtn.put("callback_data", "resolve_report:" + reportId);
+
+        Map<String, String> dismissBtn = new LinkedHashMap<>();
+        dismissBtn.put("text", "↩️ Bác bỏ");
+        dismissBtn.put("callback_data", "dismiss_report:" + reportId);
+
+        return List.of(List.of(resolveBtn, dismissBtn));
+    }
+
+    public List<List<Map<String, String>>> buildPostModerationKeyboard(Long postId) {
+        Map<String, String> approveBtn = new LinkedHashMap<>();
+        approveBtn.put("text", "✅ Duyệt hiện");
+        approveBtn.put("callback_data", "approve_post:" + postId);
+
+        Map<String, String> hideBtn = new LinkedHashMap<>();
+        hideBtn.put("text", "🗑 Ẩn bài");
+        hideBtn.put("callback_data", "hide_post:" + postId);
+
+        return List.of(List.of(approveBtn, hideBtn));
+    }
+
+    public List<List<Map<String, String>>> buildBroadcastConfirmKeyboard(String token) {
+        Map<String, String> sendBtn = new LinkedHashMap<>();
+        sendBtn.put("text", "📣 Xác nhận gửi tất cả");
+        sendBtn.put("callback_data", "broadcast_send:" + token);
+
+        Map<String, String> cancelBtn = new LinkedHashMap<>();
+        cancelBtn.put("text", "❌ Hủy");
+        cancelBtn.put("callback_data", "broadcast_cancel:" + token);
+
+        return List.of(List.of(sendBtn, cancelBtn));
     }
 
     public void sendToAllAdmins(String htmlText, List<List<Map<String, String>>> inlineKeyboard) {
