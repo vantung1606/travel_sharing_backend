@@ -277,14 +277,25 @@ public class ItineraryService {
 
         // Save initial details if provided (e.g. from AI trip planner)
         if (request.getDetails() != null && !request.getDetails().isEmpty()) {
+            java.util.Set<String> seenSlots = new java.util.HashSet<>();
             for (ItineraryDetailDto d : request.getDetails()) {
-                requireDayInRange(saved, d.getDayNumber());
+                int targetDay = (d.getDayNumber() != null && d.getDayNumber() > 0) ? d.getDayNumber() : 1;
+                requireDayInRange(saved, targetDay);
+                if (d.getStartTime() != null) {
+                    String slotKey = String.format("%d:%02d:%02d", targetDay, d.getStartTime().getHour(), d.getStartTime().getMinute());
+                    if (!seenSlots.add(slotKey)) {
+                        String msg = String.format(
+                                "Khung giờ %02d:%02d của Ngày %d bị trùng trong lịch trình. Vui lòng chọn khung giờ khác.",
+                                d.getStartTime().getHour(), d.getStartTime().getMinute(), targetDay);
+                        throw new IllegalArgumentException(msg);
+                    }
+                }
                 ItineraryDetail detail = ItineraryDetail.builder()
                         .itinerary(saved)
                         .locationName(clampString(d.getLocationName(), 150))
                         .locationAddress(clampString(d.getLocationAddress(), 255))
                         .category(clampString(d.getCategory(), 50))
-                        .dayNumber(d.getDayNumber() != null ? d.getDayNumber() : 1)
+                        .dayNumber(targetDay)
                         .dayTitle(clampString(d.getDayTitle(), 150))
                         .visitOrder(d.getVisitOrder() != null ? d.getVisitOrder() : 1)
                         .startTime(d.getStartTime())
@@ -293,6 +304,9 @@ public class ItineraryService {
                         .transitInfo(clampString(d.getTransitInfo(), 150))
                         .note(d.getNote())
                         .build();
+                if (d.getPlaceId() != null) {
+                    placeRepository.findById(d.getPlaceId()).ifPresent(detail::setPlace);
+                }
                 itineraryDetailRepository.save(detail);
             }
         }
@@ -563,7 +577,7 @@ public class ItineraryService {
         if (dto.getLocationName() != null) detail.setLocationName(clampString(dto.getLocationName(), 150));
         if (dto.getLocationAddress() != null) detail.setLocationAddress(clampString(dto.getLocationAddress(), 255));
         if (dto.getCategory() != null) detail.setCategory(clampString(dto.getCategory(), 50));
-        if (dto.getDayNumber() != null) detail.setDayNumber(dto.getDayNumber());
+        if (dto.getDayNumber() != null && dto.getDayNumber() > 0) detail.setDayNumber(dto.getDayNumber());
         if (dto.getDayTitle() != null) detail.setDayTitle(clampString(dto.getDayTitle(), 150));
         if (dto.getVisitOrder() != null) detail.setVisitOrder(dto.getVisitOrder());
         if (dto.getStartTime() != null) detail.setStartTime(dto.getStartTime());
@@ -571,6 +585,13 @@ public class ItineraryService {
         if (dto.getAiTip() != null) detail.setAiTip(dto.getAiTip());
         if (dto.getTransitInfo() != null) detail.setTransitInfo(clampString(dto.getTransitInfo(), 150));
         if (dto.getNote() != null) detail.setNote(dto.getNote());
+        if (dto.getPlaceId() != null) {
+            if (dto.getPlaceId() <= 0) {
+                detail.setPlace(null);
+            } else {
+                placeRepository.findById(dto.getPlaceId()).ifPresent(detail::setPlace);
+            }
+        }
 
         ItineraryDetail saved = itineraryDetailRepository.save(detail);
         return mapDetailToDto(saved);
@@ -596,6 +617,9 @@ public class ItineraryService {
         if (items != null && !items.isEmpty()) {
             for (ReorderItineraryDetailRequest item : items) {
                 if (item.getDayNumber() != null) {
+                    if (item.getDayNumber() <= 0) {
+                        throw new IllegalArgumentException("Số ngày không hợp lệ (phải lớn hơn 0).");
+                    }
                     requireDayInRange(itinerary, item.getDayNumber());
                 }
                 if (item.getDetailId() == null) continue;
@@ -614,6 +638,18 @@ public class ItineraryService {
         }
 
         List<ItineraryDetail> updatedList = itineraryDetailRepository.findByItineraryOrderByDayNumberAscVisitOrderAsc(itinerary);
+        // Kiểm tra chống trùng giờ sau khi đổi ngày/sắp xếp (nếu trùng sẽ rollback giao dịch)
+        java.util.Set<String> seenSlots = new java.util.HashSet<>();
+        for (ItineraryDetail d : updatedList) {
+            if (d.getDayNumber() == null || d.getStartTime() == null) continue;
+            String slotKey = String.format("%d:%02d:%02d", d.getDayNumber(), d.getStartTime().getHour(), d.getStartTime().getMinute());
+            if (!seenSlots.add(slotKey)) {
+                String name = (d.getLocationName() != null && !d.getLocationName().isBlank()) ? d.getLocationName() : "Điểm dừng đã có";
+                throw new IllegalArgumentException(String.format(
+                        "Khung giờ %02d:%02d của Ngày %d bị trùng với \"%s\" sau khi sắp xếp.",
+                        d.getStartTime().getHour(), d.getStartTime().getMinute(), d.getDayNumber(), name));
+            }
+        }
         return updatedList.stream().map(this::mapDetailToDto).collect(Collectors.toList());
     }
 
@@ -629,8 +665,13 @@ public class ItineraryService {
             throw new IllegalArgumentException("Chỉ chủ sở hữu lịch trình mới có quyền mời thành viên.");
         }
 
-        User user = userRepository.findByEmail(memberEmail)
-                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy tài khoản với email: " + memberEmail));
+        String normalizedEmail = memberEmail == null ? "" : memberEmail.trim().toLowerCase(java.util.Locale.ROOT);
+        if (normalizedEmail.isEmpty()) {
+            throw new IllegalArgumentException("Vui lòng nhập email người dùng hợp lệ.");
+        }
+
+        User user = userRepository.findByEmail(normalizedEmail)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy tài khoản với email: " + normalizedEmail));
 
         if (itinerary.getCreator() != null && itinerary.getCreator().getId().equals(user.getId())) {
             throw new IllegalArgumentException("Chủ sở hữu đã thuộc chuyến đi này.");
@@ -1081,7 +1122,7 @@ public class ItineraryService {
                 .destination(clampString(destination, 150))
                 .startDate(startDate)
                 .endDate(endDate)
-                .budgetTotal(totalBudget)
+                .budgetTotal(clampCost(totalBudget))
                 .coverImageUrl(clampString(coverImage, 500))
                 .isAiGenerated(true)
                 .status("ACTIVE")
