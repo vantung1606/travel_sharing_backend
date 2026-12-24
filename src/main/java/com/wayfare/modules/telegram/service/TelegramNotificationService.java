@@ -1,0 +1,247 @@
+package com.wayfare.modules.telegram.service;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.wayfare.entity.Place;
+import com.wayfare.entity.Report;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Collectors;
+
+@Service
+@Slf4j
+public class TelegramNotificationService {
+
+    private static final String TELEGRAM_API_BASE = "https://api.telegram.org/bot";
+    private static final int MAX_MESSAGE_LENGTH = 3900;
+    private static final long ERROR_ALERT_COOLDOWN_SECONDS = 60L;
+
+    private final ObjectMapper objectMapper;
+    private final HttpClient httpClient;
+    private final String botToken;
+    private final String adminChatId;
+    private final String webhookSecret;
+    private final ConcurrentHashMap<String, Instant> errorCooldownMap = new ConcurrentHashMap<>();
+
+    public TelegramNotificationService(
+            ObjectMapper objectMapper,
+            @Value("${telegram.bot-token:}") String botToken,
+            @Value("${telegram.admin-chat-id:}") String adminChatId,
+            @Value("${telegram.webhook-secret:}") String webhookSecret
+    ) {
+        this.objectMapper = objectMapper;
+        this.botToken = botToken != null ? botToken.trim() : "";
+        this.adminChatId = adminChatId != null ? adminChatId.trim() : "";
+        this.webhookSecret = webhookSecret != null ? webhookSecret.trim() : "";
+        this.httpClient = HttpClient.newBuilder()
+                .connectTimeout(Duration.ofSeconds(10))
+                .build();
+    }
+
+    public boolean isConfigured() {
+        return !botToken.isEmpty() && !adminChatId.isEmpty();
+    }
+
+    public String getWebhookSecret() {
+        return webhookSecret;
+    }
+
+    public Set<String> getAllowedAdminChatIds() {
+        if (adminChatId.isEmpty()) {
+            return Set.of();
+        }
+        return Arrays.stream(adminChatId.split(","))
+                .map(String::trim)
+                .filter(s -> !s.isEmpty())
+                .collect(Collectors.toSet());
+    }
+
+    public boolean isAllowedAdmin(String chatId) {
+        if (chatId == null || chatId.isBlank()) {
+            return false;
+        }
+        return getAllowedAdminChatIds().contains(chatId.trim());
+    }
+
+    public void notifyPendingPlace(Place place) {
+        if (!isConfigured() || place == null) {
+            return;
+        }
+        CompletableFuture.runAsync(() -> {
+            String submitter = (place.getOwner() != null && place.getOwner().getFullName() != null)
+                    ? place.getOwner().getFullName()
+                    : "Ẩn danh";
+            String address = place.getAddress() != null ? place.getAddress() : "";
+            String city = place.getCity() != null ? place.getCity() : "";
+            String aiNote = place.getAiModerationNote() != null ? place.getAiModerationNote() : "Chưa có ghi chú AI";
+
+            String text = "📍 <b>ĐỊA ĐIỂM MỚI CHỜ DUYỆT (#" + place.getId() + ")</b>\n"
+                    + "• <b>Tên:</b> " + escapeHtml(place.getName()) + "\n"
+                    + "• <b>Danh mục:</b> " + escapeHtml(place.getCategoryName()) + "\n"
+                    + "• <b>Địa chỉ:</b> " + escapeHtml(address + (city.isBlank() ? "" : ", " + city)) + "\n"
+                    + "• <b>Người gửi:</b> " + escapeHtml(submitter) + "\n"
+                    + "• <b>Sơ duyệt AI:</b> " + escapeHtml(truncate(aiNote, 400));
+
+            List<List<Map<String, String>>> keyboard = buildPlaceModerationKeyboard(place.getId());
+            sendToAllAdmins(text, keyboard);
+        });
+    }
+
+    public void notifyNewReport(Report report) {
+        if (!isConfigured() || report == null) {
+            return;
+        }
+        CompletableFuture.runAsync(() -> {
+            String reporterName = (report.getReporter() != null && report.getReporter().getFullName() != null)
+                    ? report.getReporter().getFullName()
+                    : "Ẩn danh";
+
+            String text = "🚨 <b>BÁO CÁO VI PHẠM MỚI (#" + report.getId() + ")</b>\n"
+                    + "• <b>Loại:</b> " + escapeHtml(report.getTargetType()) + " (#" + report.getTargetId() + ")\n"
+                    + "• <b>Đối tượng:</b> " + escapeHtml(truncate(report.getTargetTitle(), 200)) + "\n"
+                    + "• <b>Nhóm vi phạm:</b> " + escapeHtml(report.getCategory()) + "\n"
+                    + "• <b>Lý do:</b> " + escapeHtml(truncate(report.getReason(), 300)) + "\n"
+                    + "• <b>Người báo cáo:</b> " + escapeHtml(reporterName);
+
+            sendToAllAdmins(text, null);
+        });
+    }
+
+    public void notifySystemError(String context, Throwable ex) {
+        if (!isConfigured() || ex == null) {
+            return;
+        }
+        String key = ex.getClass().getSimpleName() + ":" + truncate(String.valueOf(ex.getMessage()), 80);
+        Instant now = Instant.now();
+        Instant lastSent = errorCooldownMap.get(key);
+        if (lastSent != null && Duration.between(lastSent, now).getSeconds() < ERROR_ALERT_COOLDOWN_SECONDS) {
+            return;
+        }
+        errorCooldownMap.put(key, now);
+
+        CompletableFuture.runAsync(() -> {
+            String text = "🔥 <b>LỖI HỆ THỐNG (500)</b>\n"
+                    + "• <b>Vị trí:</b> " + escapeHtml(context) + "\n"
+                    + "• <b>Loại lỗi:</b> <code>" + escapeHtml(ex.getClass().getName()) + "</code>\n"
+                    + "• <b>Chi tiết:</b> " + escapeHtml(truncate(String.valueOf(ex.getMessage()), 500));
+            sendToAllAdmins(text, null);
+        });
+    }
+
+    public List<List<Map<String, String>>> buildPlaceModerationKeyboard(Long placeId) {
+        Map<String, String> approveBtn = new LinkedHashMap<>();
+        approveBtn.put("text", "✅ Duyệt");
+        approveBtn.put("callback_data", "approve_place:" + placeId);
+
+        Map<String, String> rejectBtn = new LinkedHashMap<>();
+        rejectBtn.put("text", "❌ Từ chối");
+        rejectBtn.put("callback_data", "reject_place:" + placeId);
+
+        return List.of(List.of(approveBtn, rejectBtn));
+    }
+
+    public void sendToAllAdmins(String htmlText, List<List<Map<String, String>>> inlineKeyboard) {
+        for (String chatId : getAllowedAdminChatIds()) {
+            sendMessage(chatId, htmlText, inlineKeyboard);
+        }
+    }
+
+    public boolean sendMessage(String chatId, String htmlText, List<List<Map<String, String>>> inlineKeyboard) {
+        if (!isConfigured() || chatId == null || chatId.isBlank()) {
+            log.debug("Telegram bot not configured; skipping sendMessage.");
+            return false;
+        }
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("chat_id", chatId.trim());
+        payload.put("text", truncate(htmlText, MAX_MESSAGE_LENGTH));
+        payload.put("parse_mode", "HTML");
+        payload.put("disable_web_page_preview", true);
+        if (inlineKeyboard != null && !inlineKeyboard.isEmpty()) {
+            payload.put("reply_markup", Map.of("inline_keyboard", inlineKeyboard));
+        }
+        return postToTelegram("sendMessage", payload);
+    }
+
+    public boolean editMessageText(String chatId, long messageId, String htmlText) {
+        if (!isConfigured() || chatId == null || chatId.isBlank()) {
+            return false;
+        }
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("chat_id", chatId.trim());
+        payload.put("message_id", messageId);
+        payload.put("text", truncate(htmlText, MAX_MESSAGE_LENGTH));
+        payload.put("parse_mode", "HTML");
+        payload.put("disable_web_page_preview", true);
+        return postToTelegram("editMessageText", payload);
+    }
+
+    public boolean answerCallbackQuery(String callbackQueryId, String text, boolean showAlert) {
+        if (!isConfigured() || callbackQueryId == null || callbackQueryId.isBlank()) {
+            return false;
+        }
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("callback_query_id", callbackQueryId);
+        payload.put("text", truncate(text, 190));
+        payload.put("show_alert", showAlert);
+        return postToTelegram("answerCallbackQuery", payload);
+    }
+
+    protected boolean postToTelegram(String method, Map<String, Object> payload) {
+        try {
+            String body = objectMapper.writeValueAsString(payload);
+            HttpRequest request = HttpRequest.newBuilder()
+                    .uri(URI.create(TELEGRAM_API_BASE + botToken + "/" + method))
+                    .header("Content-Type", "application/json; charset=UTF-8")
+                    .timeout(Duration.ofSeconds(10))
+                    .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8))
+                    .build();
+
+            HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            if (response.statusCode() >= 200 && response.statusCode() < 300) {
+                log.info("Telegram API '{}' succeeded (status={})", method, response.statusCode());
+                return true;
+            }
+            log.error("Telegram API '{}' failed (status={}): {}", method, response.statusCode(), response.body());
+            return false;
+        } catch (Exception e) {
+            log.error("Failed calling Telegram API '{}': {}", method, e.getMessage());
+            return false;
+        }
+    }
+
+    public static String escapeHtml(String value) {
+        if (value == null) {
+            return "";
+        }
+        return value
+                .replace("&", "&amp;")
+                .replace("<", "&lt;")
+                .replace(">", "&gt;");
+    }
+
+    public static String truncate(String value, int maxLength) {
+        if (value == null) {
+            return "";
+        }
+        if (value.length() <= maxLength) {
+            return value;
+        }
+        return value.substring(0, Math.max(0, maxLength - 3)) + "...";
+    }
+}
+

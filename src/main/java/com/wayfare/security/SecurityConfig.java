@@ -50,6 +50,7 @@ public class SecurityConfig {
                 // Public auth, static files, websockets and realtime sse streams
                 .requestMatchers("/api/auth/logout").authenticated()
                 .requestMatchers("/api/auth/**", "/api/public/**").permitAll()
+                .requestMatchers(HttpMethod.POST, "/api/webhooks/telegram").permitAll()
                 .requestMatchers("/ws/**", "/uploads/**", "/api/realtime/**").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/home/**").permitAll()
                 // Public read-only endpoints for visitors

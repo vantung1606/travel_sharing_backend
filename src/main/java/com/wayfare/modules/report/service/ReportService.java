@@ -5,6 +5,7 @@ import com.wayfare.exception.ResourceNotFoundException;
 import com.wayfare.modules.admin.service.ActivityLogService;
 import jakarta.servlet.http.HttpServletRequest;
 import com.wayfare.modules.notification.service.NotificationService;
+import com.wayfare.modules.telegram.service.TelegramNotificationService;
 import com.wayfare.modules.place.service.ReviewService;
 import com.wayfare.modules.report.dto.CreateReportRequest;
 import com.wayfare.modules.report.dto.ReportDto;
@@ -31,6 +32,7 @@ public class ReportService {
     private final ReviewService reviewService;
     private final NotificationService notificationService;
     private final ActivityLogService activityLogService;
+    private final TelegramNotificationService telegramNotificationService;
 
     @Transactional
     public ReportDto submitReport(CreateReportRequest request, String reporterEmail) {
@@ -131,6 +133,11 @@ public class ReportService {
             notificationService.notifyAdmins("REPORT_ALERT", notifMsg, "/admin/reports");
         } catch (Exception e) {
             log.warn("Failed to notify admins of report: {}", e.getMessage());
+        }
+        try {
+            telegramNotificationService.notifyNewReport(saved);
+        } catch (Exception e) {
+            log.warn("Failed to send Telegram alert for report {}: {}", saved.getId(), e.getMessage());
         }
 
         // Record Audit log

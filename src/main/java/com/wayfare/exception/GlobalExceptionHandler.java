@@ -1,6 +1,8 @@
 package com.wayfare.exception;
 
 import com.wayfare.common.dto.ApiResponse;
+import com.wayfare.modules.telegram.service.TelegramNotificationService;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -13,8 +15,11 @@ import java.util.HashMap;
 import java.util.Map;
 
 @RestControllerAdvice
+@RequiredArgsConstructor
 @Slf4j
 public class GlobalExceptionHandler {
+
+    private final TelegramNotificationService telegramNotificationService;
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ResponseEntity<ApiResponse<Map<String, String>>> handleValidationExceptions(
@@ -98,6 +103,11 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ApiResponse<Void>> handleGenericException(Exception ex) {
         log.error("System Exception: {}", ex.getMessage(), ex);
+        if (telegramNotificationService != null) {
+            try {
+                telegramNotificationService.notifySystemError("GlobalExceptionHandler", ex);
+            } catch (Exception ignored) {}
+        }
         return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
                 .body(ApiResponse.error("Lỗi: " + ex.getMessage()));
     }

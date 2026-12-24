@@ -12,6 +12,7 @@ import com.wayfare.exception.ResourceNotFoundException;
 import com.wayfare.repository.PlaceRepository;
 import com.wayfare.repository.UserRepository;
 import com.wayfare.modules.notification.service.NotificationService;
+import com.wayfare.modules.telegram.service.TelegramNotificationService;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -42,6 +43,7 @@ public class PlaceService {
     private final NotificationService notificationService;
     private final GeocodingService geocodingService;
     private final PermissionService permissionService;
+    private final TelegramNotificationService telegramNotificationService;
 
     @Transactional(readOnly = true)
     public List<PlaceDto> getAllPlaces(String city, String category, String status, String keyword) {
@@ -286,6 +288,11 @@ public class PlaceService {
                         owner);
             } catch (Exception e) {
                 log.warn("Failed to notify admins for submitted place {}: {}", saved.getId(), e.getMessage());
+            }
+            try {
+                telegramNotificationService.notifyPendingPlace(saved);
+            } catch (Exception e) {
+                log.warn("Failed to send Telegram alert for submitted place {}: {}", saved.getId(), e.getMessage());
             }
             if (owner != null) {
                 try {
