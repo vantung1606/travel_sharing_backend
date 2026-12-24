@@ -82,22 +82,26 @@ public class TelegramNotificationService {
         if (!isConfigured() || place == null) {
             return;
         }
-        CompletableFuture.runAsync(() -> {
-            String submitter = (place.getOwner() != null && place.getOwner().getFullName() != null)
-                    ? place.getOwner().getFullName()
-                    : "Ẩn danh";
-            String address = place.getAddress() != null ? place.getAddress() : "";
-            String city = place.getCity() != null ? place.getCity() : "";
-            String aiNote = place.getAiModerationNote() != null ? place.getAiModerationNote() : "Chưa có ghi chú AI";
+        // Snapshot dữ liệu ngay trên thread hiện tại để tránh LazyInitializationException trong CompletableFuture
+        final Long placeId = place.getId();
+        final String name = place.getName();
+        final String categoryName = place.getCategoryName();
+        final String address = place.getAddress() != null ? place.getAddress() : "";
+        final String city = place.getCity() != null ? place.getCity() : "";
+        final String aiNote = place.getAiModerationNote() != null ? place.getAiModerationNote() : "Chưa có ghi chú AI";
+        final String submitter = (place.getOwner() != null && place.getOwner().getFullName() != null)
+                ? place.getOwner().getFullName()
+                : "Ẩn danh";
 
-            String text = "📍 <b>ĐỊA ĐIỂM MỚI CHỜ DUYỆT (#" + place.getId() + ")</b>\n"
-                    + "• <b>Tên:</b> " + escapeHtml(place.getName()) + "\n"
-                    + "• <b>Danh mục:</b> " + escapeHtml(place.getCategoryName()) + "\n"
+        CompletableFuture.runAsync(() -> {
+            String text = "📍 <b>ĐỊA ĐIỂM MỚI CHỜ DUYỆT (#" + placeId + ")</b>\n"
+                    + "• <b>Tên:</b> " + escapeHtml(name) + "\n"
+                    + "• <b>Danh mục:</b> " + escapeHtml(categoryName) + "\n"
                     + "• <b>Địa chỉ:</b> " + escapeHtml(address + (city.isBlank() ? "" : ", " + city)) + "\n"
                     + "• <b>Người gửi:</b> " + escapeHtml(submitter) + "\n"
                     + "• <b>Sơ duyệt AI:</b> " + escapeHtml(truncate(aiNote, 400));
 
-            List<List<Map<String, String>>> keyboard = buildPlaceModerationKeyboard(place.getId());
+            List<List<Map<String, String>>> keyboard = buildPlaceModerationKeyboard(placeId);
             sendToAllAdmins(text, keyboard);
         });
     }
@@ -106,16 +110,23 @@ public class TelegramNotificationService {
         if (!isConfigured() || report == null) {
             return;
         }
-        CompletableFuture.runAsync(() -> {
-            String reporterName = (report.getReporter() != null && report.getReporter().getFullName() != null)
-                    ? report.getReporter().getFullName()
-                    : "Ẩn danh";
+        // Snapshot dữ liệu ngay trên thread hiện tại để tránh LazyInitializationException trong CompletableFuture
+        final Long reportId = report.getId();
+        final String targetType = report.getTargetType();
+        final Long targetId = report.getTargetId();
+        final String targetTitle = report.getTargetTitle();
+        final String category = report.getCategory();
+        final String reason = report.getReason();
+        final String reporterName = (report.getReporter() != null && report.getReporter().getFullName() != null)
+                ? report.getReporter().getFullName()
+                : "Ẩn danh";
 
-            String text = "🚨 <b>BÁO CÁO VI PHẠM MỚI (#" + report.getId() + ")</b>\n"
-                    + "• <b>Loại:</b> " + escapeHtml(report.getTargetType()) + " (#" + report.getTargetId() + ")\n"
-                    + "• <b>Đối tượng:</b> " + escapeHtml(truncate(report.getTargetTitle(), 200)) + "\n"
-                    + "• <b>Nhóm vi phạm:</b> " + escapeHtml(report.getCategory()) + "\n"
-                    + "• <b>Lý do:</b> " + escapeHtml(truncate(report.getReason(), 300)) + "\n"
+        CompletableFuture.runAsync(() -> {
+            String text = "🚨 <b>BÁO CÁO VI PHẠM MỚI (#" + reportId + ")</b>\n"
+                    + "• <b>Loại:</b> " + escapeHtml(targetType) + " (#" + targetId + ")\n"
+                    + "• <b>Đối tượng:</b> " + escapeHtml(truncate(targetTitle, 200)) + "\n"
+                    + "• <b>Nhóm vi phạm:</b> " + escapeHtml(category) + "\n"
+                    + "• <b>Lý do:</b> " + escapeHtml(truncate(reason, 300)) + "\n"
                     + "• <b>Người báo cáo:</b> " + escapeHtml(reporterName);
 
             sendToAllAdmins(text, null);
