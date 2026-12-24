@@ -39,7 +39,7 @@ public class TelegramDailyReportScheduler {
             long activePlaces = placeRepository.countByStatus("ACTIVE");
             long pendingPlaces = placeRepository.countByStatus("PENDING_APPROVAL");
             long posts = postRepository.countByVisibilityAndStatus("PUBLIC", "ACTIVE");
-            long pendingPosts = postRepository.countByStatus("PENDING_APPROVAL");
+            long pendingPosts = postRepository.countByStatus("PENDING_REVIEW");
             long itineraries = itineraryRepository.countPublic();
             long pendingReports = reportRepository.countByStatus("PENDING");
 

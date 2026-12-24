@@ -85,7 +85,7 @@ public class TelegramMiniAppController {
         data.put("activePlaces", placeRepository.countByStatus("ACTIVE"));
         data.put("pendingPlaces", placeRepository.countByStatus("PENDING_APPROVAL"));
         data.put("publicPosts", postRepository.countByVisibilityAndStatus("PUBLIC", "ACTIVE"));
-        data.put("pendingPosts", postRepository.countByStatus("PENDING_APPROVAL"));
+        data.put("pendingPosts", postRepository.countByStatus("PENDING_REVIEW"));
         data.put("publicItineraries", itineraryRepository.countPublic());
         data.put("pendingReports", reportRepository.countByStatus("PENDING"));
         data.put("adminName", admin.firstName());
@@ -189,7 +189,7 @@ public class TelegramMiniAppController {
             @RequestHeader(value = "X-Telegram-Init-Data", required = false) String initData
     ) {
         if (requireAdmin(initData) == null) return unauthorized();
-        List<Map<String, Object>> list = postRepository.findByStatusOrderByCreatedAtDesc("PENDING_APPROVAL").stream()
+        List<Map<String, Object>> list = postRepository.findByStatusOrderByCreatedAtDesc("PENDING_REVIEW").stream()
                 .map(p -> {
                     Map<String, Object> m = new LinkedHashMap<>();
                     m.put("id", p.getId());

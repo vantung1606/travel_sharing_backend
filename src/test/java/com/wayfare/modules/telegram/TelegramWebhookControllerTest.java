@@ -122,7 +122,7 @@ class TelegramWebhookControllerTest {
         when(placeRepository.countByStatus("ACTIVE")).thenReturn(573L);
         when(placeRepository.countByStatus("PENDING_APPROVAL")).thenReturn(2L);
         when(postRepository.countByVisibilityAndStatus("PUBLIC", "ACTIVE")).thenReturn(36L);
-        when(postRepository.countByStatus("PENDING_APPROVAL")).thenReturn(1L);
+        when(postRepository.countByStatus("PENDING_REVIEW")).thenReturn(1L);
         when(itineraryRepository.countPublic()).thenReturn(44L);
         when(reportRepository.countByStatus("PENDING")).thenReturn(1L);
 
@@ -216,7 +216,7 @@ class TelegramWebhookControllerTest {
         when(telegramService.getWebhookSecret()).thenReturn("secret");
         when(telegramService.isAllowedAdmin("123456")).thenReturn(true);
 
-        Post post = Post.builder().id(9L).title("Review Hội An").status("PENDING_APPROVAL").build();
+        Post post = Post.builder().id(9L).title("Review Hội An").status("PENDING_REVIEW").build();
         when(postRepository.findById(9L)).thenReturn(Optional.of(post));
 
         JsonNode update = objectMapper.readTree("""

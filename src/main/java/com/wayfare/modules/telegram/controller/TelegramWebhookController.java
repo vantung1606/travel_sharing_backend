@@ -371,7 +371,7 @@ public class TelegramWebhookController {
         long activePlaces = placeRepository.countByStatus("ACTIVE");
         long pendingPlaces = placeRepository.countByStatus("PENDING_APPROVAL");
         long posts = postRepository.countByVisibilityAndStatus("PUBLIC", "ACTIVE");
-        long pendingPosts = postRepository.countByStatus("PENDING_APPROVAL");
+        long pendingPosts = postRepository.countByStatus("PENDING_REVIEW");
         long itineraries = itineraryRepository.countPublic();
         long pendingReports = reportRepository.countByStatus("PENDING");
 
@@ -433,7 +433,7 @@ public class TelegramWebhookController {
     }
 
     private void sendPendingPosts(String chatId) {
-        List<Post> pending = postRepository.findByStatusOrderByCreatedAtDesc("PENDING_APPROVAL");
+        List<Post> pending = postRepository.findByStatusOrderByCreatedAtDesc("PENDING_REVIEW");
         if (pending.isEmpty()) {
             telegramService.sendMessage(chatId, "✅ Hiện không có bài viết nào chờ kiểm duyệt.", null);
             return;
