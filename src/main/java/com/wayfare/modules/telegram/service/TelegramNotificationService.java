@@ -37,6 +37,7 @@ public class TelegramNotificationService {
     private final String botToken;
     private final String adminChatId;
     private final String webhookSecret;
+    private final String miniAppUrl;
     private final ConcurrentHashMap<String, Instant> errorCooldownMap = new ConcurrentHashMap<>();
 
     public TelegramNotificationService(
@@ -45,10 +46,23 @@ public class TelegramNotificationService {
             @Value("${telegram.admin-chat-id:}") String adminChatId,
             @Value("${telegram.webhook-secret:}") String webhookSecret
     ) {
+        this(objectMapper, botToken, adminChatId, webhookSecret,
+                "https://travelsharingfrontend-production.up.railway.app/tg-admin");
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public TelegramNotificationService(
+            ObjectMapper objectMapper,
+            @Value("${telegram.bot-token:}") String botToken,
+            @Value("${telegram.admin-chat-id:}") String adminChatId,
+            @Value("${telegram.webhook-secret:}") String webhookSecret,
+            @Value("${telegram.miniapp-url:https://travelsharingfrontend-production.up.railway.app/tg-admin}") String miniAppUrl
+    ) {
         this.objectMapper = objectMapper;
         this.botToken = botToken != null ? botToken.trim() : "";
         this.adminChatId = adminChatId != null ? adminChatId.trim() : "";
         this.webhookSecret = webhookSecret != null ? webhookSecret.trim() : "";
+        this.miniAppUrl = miniAppUrl != null ? miniAppUrl.trim() : "";
         this.httpClient = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(10))
                 .build();
@@ -61,6 +75,7 @@ public class TelegramNotificationService {
         }
         CompletableFuture.runAsync(() -> {
             List<Map<String, String>> commands = List.of(
+                    Map.of("command", "app", "description", "Mở giao diện quản trị Wayfare (Mini App)"),
                     Map.of("command", "stats", "description", "Thống kê nhanh toàn hệ thống"),
                     Map.of("command", "pending", "description", "Xem & duyệt địa điểm chờ duyệt"),
                     Map.of("command", "reports", "description", "Xem & xử lý báo cáo vi phạm"),
@@ -82,6 +97,14 @@ public class TelegramNotificationService {
 
     public String getWebhookSecret() {
         return webhookSecret;
+    }
+
+    public String getBotToken() {
+        return botToken;
+    }
+
+    public String getMiniAppUrl() {
+        return miniAppUrl;
     }
 
     public Set<String> getAllowedAdminChatIds() {
@@ -232,6 +255,27 @@ public class TelegramNotificationService {
     }
 
     public boolean sendMessage(String chatId, String htmlText, List<List<Map<String, String>>> inlineKeyboard) {
+        return sendMessageRaw(chatId, htmlText, inlineKeyboard);
+    }
+
+    public boolean sendMiniAppButton(String chatId, String htmlText, String buttonLabel) {
+        if (!isConfigured() || chatId == null || chatId.isBlank() || miniAppUrl.isBlank()) {
+            return false;
+        }
+        Map<String, Object> webAppBtn = new LinkedHashMap<>();
+        webAppBtn.put("text", buttonLabel);
+        webAppBtn.put("web_app", Map.of("url", miniAppUrl));
+
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("chat_id", chatId.trim());
+        payload.put("text", truncate(htmlText, MAX_MESSAGE_LENGTH));
+        payload.put("parse_mode", "HTML");
+        payload.put("disable_web_page_preview", true);
+        payload.put("reply_markup", Map.of("inline_keyboard", List.of(List.of(webAppBtn))));
+        return postToTelegram("sendMessage", payload);
+    }
+
+    private boolean sendMessageRaw(String chatId, String htmlText, List<List<Map<String, String>>> inlineKeyboard) {
         if (!isConfigured() || chatId == null || chatId.isBlank()) {
             log.debug("Telegram bot not configured; skipping sendMessage.");
             return false;

@@ -117,6 +117,11 @@ public class TelegramWebhookController {
 
         switch (command) {
             case "/start", "/help" -> sendHelp(chatId);
+            case "/app" -> telegramService.sendMiniAppButton(
+                    chatId,
+                    "📱 <b>WAYFARE ADMIN MINI APP</b>\nBấm nút bên dưới để mở giao diện quản trị trực quan ngay trong Telegram:",
+                    "🚀 Mở Bảng Quản Trị"
+            );
             case "/stats" -> sendStats(chatId);
             case "/pending" -> sendPendingPlaces(chatId);
             case "/reports" -> sendPendingReports(chatId);
@@ -346,6 +351,7 @@ public class TelegramWebhookController {
     private void sendHelp(String chatId) {
         String text = "🤖 <b>WAYFARE ADMIN BOT</b>\n"
                 + "Danh sách lệnh quản trị:\n\n"
+                + "• /app — Mở giao diện quản trị trực quan (Mini App)\n"
                 + "• /stats — Thống kê nhanh toàn hệ thống\n"
                 + "• /pending — Xem &amp; duyệt địa điểm chờ duyệt\n"
                 + "• /reports — Xem &amp; xử lý báo cáo vi phạm\n"

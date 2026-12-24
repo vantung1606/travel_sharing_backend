@@ -51,6 +51,7 @@ public class SecurityConfig {
                 .requestMatchers("/api/auth/logout").authenticated()
                 .requestMatchers("/api/auth/**", "/api/public/**").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/webhooks/telegram").permitAll()
+                .requestMatchers("/api/webhooks/telegram/miniapp/**").permitAll()
                 .requestMatchers("/ws/**", "/uploads/**", "/api/realtime/**").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/home/**").permitAll()
                 // Public read-only endpoints for visitors
