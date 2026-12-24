@@ -197,6 +197,8 @@ public class AdminUserService {
         String handle = request.getHandle();
         if (handle == null || handle.isBlank()) {
             handle = "@" + request.getEmail().split("@")[0].toLowerCase().replaceAll("[^a-z0-9_]", "");
+        } else {
+            handle = "@" + handle.trim().replaceFirst("^@+", "");
         }
 
         String targetRole;
