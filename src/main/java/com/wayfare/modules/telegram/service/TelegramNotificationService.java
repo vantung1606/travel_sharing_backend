@@ -47,7 +47,7 @@ public class TelegramNotificationService {
             @Value("${telegram.webhook-secret:}") String webhookSecret
     ) {
         this(objectMapper, botToken, adminChatId, webhookSecret,
-                "https://travelsharingfrontend-production.up.railway.app/tg-admin");
+                "https://wayfare.up.railway.app/tg-admin");
     }
 
     @org.springframework.beans.factory.annotation.Autowired
@@ -56,7 +56,7 @@ public class TelegramNotificationService {
             @Value("${telegram.bot-token:}") String botToken,
             @Value("${telegram.admin-chat-id:}") String adminChatId,
             @Value("${telegram.webhook-secret:}") String webhookSecret,
-            @Value("${telegram.miniapp-url:https://travelsharingfrontend-production.up.railway.app/tg-admin}") String miniAppUrl
+            @Value("${telegram.miniapp-url:https://wayfare.up.railway.app/tg-admin}") String miniAppUrl
     ) {
         this.objectMapper = objectMapper;
         this.botToken = botToken != null ? botToken.trim() : "";
