@@ -516,6 +516,33 @@ public class ItineraryService {
         }
     }
 
+    private void reindexDayByStartTime(Long itineraryId, int dayNumber) {
+        if (itineraryId == null) return;
+        List<ItineraryDetail> dayStops = itineraryDetailRepository
+                .findByItineraryIdOrderByDayNumberAscVisitOrderAsc(itineraryId)
+                .stream()
+                .filter(d -> d.getDayNumber() != null && d.getDayNumber() == dayNumber)
+                .sorted(java.util.Comparator
+                        .comparing(ItineraryDetail::getStartTime, java.util.Comparator.nullsLast(java.util.Comparator.naturalOrder()))
+                        .thenComparing(d -> d.getVisitOrder() != null ? d.getVisitOrder() : Integer.MAX_VALUE)
+                        .thenComparing(d -> d.getId() != null ? d.getId() : Long.MAX_VALUE))
+                .toList();
+
+        List<ItineraryDetail> changed = new java.util.ArrayList<>();
+        for (int i = 0; i < dayStops.size(); i++) {
+            int expectedOrder = i + 1;
+            ItineraryDetail stop = dayStops.get(i);
+            if (!Integer.valueOf(expectedOrder).equals(stop.getVisitOrder())) {
+                stop.setVisitOrder(expectedOrder);
+                changed.add(stop);
+            }
+        }
+        if (!changed.isEmpty()) {
+            itineraryDetailRepository.saveAll(changed);
+            log.info("Auto-sorted {} stops by startTime in itinerary {} day {}", changed.size(), itineraryId, dayNumber);
+        }
+    }
+
     @Transactional
     public ItineraryDetailDto addDetail(Long itineraryId, ItineraryDetailDto dto, String email) {
         log.info("Adding detail stop to itinerary id: {} by user: {}", itineraryId, email);
@@ -555,6 +582,11 @@ public class ItineraryService {
         }
 
         ItineraryDetail saved = itineraryDetailRepository.save(detail);
+        boolean autoSort = (dto.getVisitOrder() == null || dto.getVisitOrder() <= 0) && saved.getStartTime() != null;
+        if (autoSort) {
+            itineraryDetailRepository.flush();
+            reindexDayByStartTime(itineraryId, targetDay);
+        }
         return mapDetailToDto(saved);
     }
 
@@ -565,13 +597,17 @@ public class ItineraryService {
                 .orElseThrow(() -> new ResourceNotFoundException("Detail not found with id: " + detailId));
         requireCanEditItineraryDetails(detail.getItinerary(), email);
 
+        Integer prevDay = detail.getDayNumber();
+        java.time.LocalTime prevTime = detail.getStartTime();
+        Long itineraryId = detail.getItinerary() != null ? detail.getItinerary().getId() : null;
+
         if (dto.getDayNumber() != null || dto.getStartTime() != null) {
             int nextDay = (dto.getDayNumber() != null && dto.getDayNumber() > 0)
                     ? dto.getDayNumber()
-                    : (detail.getDayNumber() != null ? detail.getDayNumber() : 1);
+                    : (prevDay != null ? prevDay : 1);
             requireDayInRange(detail.getItinerary(), nextDay);
-            java.time.LocalTime nextTime = dto.getStartTime() != null ? dto.getStartTime() : detail.getStartTime();
-            ensureNoTimeConflict(detail.getItinerary() != null ? detail.getItinerary().getId() : null, nextDay, nextTime, detailId);
+            java.time.LocalTime nextTime = dto.getStartTime() != null ? dto.getStartTime() : prevTime;
+            ensureNoTimeConflict(itineraryId, nextDay, nextTime, detailId);
         }
 
         if (dto.getLocationName() != null) detail.setLocationName(clampString(dto.getLocationName(), 150));
@@ -594,6 +630,17 @@ public class ItineraryService {
         }
 
         ItineraryDetail saved = itineraryDetailRepository.save(detail);
+        boolean dayChanged = prevDay != null && saved.getDayNumber() != null && !prevDay.equals(saved.getDayNumber());
+        boolean timeChanged = !java.util.Objects.equals(prevTime, saved.getStartTime());
+        if (dto.getVisitOrder() == null && (dayChanged || timeChanged)) {
+            itineraryDetailRepository.flush();
+            if (dayChanged) {
+                reindexDayByStartTime(itineraryId, prevDay);
+            }
+            if (saved.getDayNumber() != null && saved.getStartTime() != null) {
+                reindexDayByStartTime(itineraryId, saved.getDayNumber());
+            }
+        }
         return mapDetailToDto(saved);
     }
 
